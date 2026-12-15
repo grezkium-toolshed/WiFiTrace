@@ -1,6 +1,21 @@
 import SwiftUI
 
 enum TraceInk {
+    static let good = Color(nsColor: NSColor(name: nil) { a in
+        a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ?
+            NSColor(srgbRed: 0.21, green: 0.85, blue: 0.44, alpha: 1) :
+            NSColor(srgbRed: 0.045, green: 0.54, blue: 0.22, alpha: 1)
+    })
+    static let review = Color(nsColor: NSColor(name: nil) { a in
+        a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ?
+            NSColor(srgbRed: 1, green: 0.84, blue: 0.20, alpha: 1) :
+            NSColor(srgbRed: 0.70, green: 0.55, blue: 0.0, alpha: 1)
+    })
+    static let poor = Color(nsColor: NSColor(name: nil) { a in
+        a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ?
+            NSColor(srgbRed: 1, green: 0.38, blue: 0.37, alpha: 1) :
+            NSColor(srgbRed: 0.85, green: 0.18, blue: 0.18, alpha: 1)
+    })
     static let radio = Color(nsColor: NSColor(name: nil) { a in
         a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ?
             NSColor(srgbRed: 0.20, green: 0.86, blue: 0.75, alpha: 1) :
@@ -91,7 +106,7 @@ struct TracePlot: View {
                             let (low, high) = timeline.scale(kind)
                             let y = 7 + h * (1 - max(0, min(1, (value - low) / (high - low))))
                             let dot = Path(ellipseIn: CGRect(x: x - 4, y: y - 4, width: 8, height: 8))
-                            context.fill(dot, with: .color(kind.color))
+                            context.fill(dot, with: .color(kind.grade(value)?.tone.ink ?? kind.color))
                             context.stroke(dot, with: .color(.init(nsColor: .windowBackgroundColor)), lineWidth: 1.5)
                         }
                     }
@@ -127,6 +142,7 @@ struct TracePlot: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(kind.title + " history")
         .accessibilityValue(accessibilitySummary)
+        .accessibilityHint(kind.explanation)
         .accessibilityAction(named: Text("Inspect reading")) {
             if let date = cursor ?? timeline.rows.last?.time { select(date) }
         }
@@ -147,7 +163,8 @@ struct TracePlot: View {
         let current = cursor.map { timeline.nearest(to: $0) } ?? timeline.rows.last
         guard let latest = current else { return "No readings" }
         let value = kind.reading(latest)
-        return value.number + " " + value.unit
+        let label = kind.grade(for: latest).map { ", " + $0.tone.description + ($0.label == value.number ? "" : ", " + $0.label) } ?? ""
+        return value.number + " " + value.unit + label
     }
 
     private func render(_ graphics: inout GraphicsContext, size: CGSize) {
@@ -187,7 +204,10 @@ struct TracePlot: View {
 
         // Draw the full min/max range per horizontal pixel. A brief spike must survive zooming out.
         var stroke = Path(), fill = Path(), loneDots = Path(), lost = Path(), strip = Path()
-        var bucket: (col: Int, x: CGFloat, first: CGFloat, min: CGFloat, max: CGFloat, last: CGFloat)?
+        var bucket: (col: Int, x: CGFloat, first: CGFloat, min: CGFloat, max: CGFloat, last: CGFloat, worst: Double)?
+        var stops = [Gradient.Stop]()
+        var previousTone: RadioReading.Tone?
+        var lastX: CGFloat = 0
         var previous: Date?
         var first: CGPoint?, last: CGPoint?
         var latestDot: CGPoint?
@@ -199,6 +219,17 @@ struct TracePlot: View {
         }
         func flush() {
             guard let b = bucket else { return }
+            // Step between observed grades. Never invent yellow readings
+            // during a sudden red-to-green jump. Gaps still break the path.
+            if let tone = kind.grade(b.worst)?.tone {
+                if let previousTone, previousTone != tone {
+                    let halfway = ((lastX + b.x) / 2 - gutter) / w
+                    stops.append(.init(color: previousTone.ink, location: halfway))
+                    stops.append(.init(color: tone.ink, location: halfway))
+                }
+                lastX = b.x
+                previousTone = tone
+            }
             emit(CGPoint(x: b.x, y: b.first))
             if b.min != b.max {
                 emit(CGPoint(x: b.x, y: b.min)); emit(CGPoint(x: b.x, y: b.max))
@@ -242,18 +273,30 @@ struct TracePlot: View {
             let col = Int(xpos)
             if var current = bucket, current.col == col {
                 current.min = min(current.min, ypos); current.max = max(current.max, ypos)
+                // At a day-wide zoom a single column may contain many readings.
+                current.worst = kind == .noise || kind == .router ? max(current.worst, value) : min(current.worst, value)
                 current.last = ypos; bucket = current
             } else {
                 flush()
-                bucket = (col, xpos, ypos, ypos, ypos, ypos)
+                bucket = (col, xpos, ypos, ypos, ypos, ypos, value)
             }
         }
         finish(); closeStrip()
-        graphics.fill(fill, with: .linearGradient(Gradient(colors: [ink.opacity(0.21), ink.opacity(0.02)]),
+        let line: GraphicsContext.Shading
+        if let firstStop = stops.first, let previousTone {
+            stops.insert(.init(color: firstStop.color, location: 0), at: 0)
+            stops.append(.init(color: previousTone.ink, location: 1))
+            line = .linearGradient(Gradient(stops: stops), startPoint: CGPoint(x: gutter, y: 0),
+                                   endPoint: CGPoint(x: box.maxX, y: 0))
+        } else {
+            line = .color(previousTone?.ink ?? ink)
+        }
+        let tint = previousTone == nil ? ink : Color.secondary.opacity(0.52)
+        graphics.fill(fill, with: .linearGradient(Gradient(colors: [tint.opacity(0.21), tint.opacity(0.02)]),
                                                 startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: floor)))
-        graphics.stroke(stroke, with: .color(ink), style: StrokeStyle(lineWidth: 1.85, lineCap: .round, lineJoin: .round))
-        graphics.fill(loneDots, with: .color(ink))
-        graphics.fill(lost, with: .color(.red))
+        graphics.stroke(stroke, with: line, style: StrokeStyle(lineWidth: 1.85, lineCap: .round, lineJoin: .round))
+        graphics.fill(loneDots, with: line)
+        graphics.fill(lost, with: .color(TraceInk.poor))
         if kind == .noise && !compact { graphics.fill(strip, with: .color(.purple.opacity(0.7))) }
         for event in timeline.events where !event.isTimeout && !compact {
             let xpos = x(event.time)
@@ -271,7 +314,8 @@ struct TracePlot: View {
         }
         if let latestDot, let lastTime = timeline.rows.last?.time,
            abs(x(lastTime) - latestDot.x) <= 1, cursor == nil {
-            graphics.fill(Path(ellipseIn: CGRect(x: latestDot.x - 3, y: latestDot.y - 3, width: 6, height: 6)), with: .color(ink))
+            let latestColor = kind.grade(for: timeline.rows.last)?.tone.ink ?? ink
+            graphics.fill(Path(ellipseIn: CGRect(x: latestDot.x - 3, y: latestDot.y - 3, width: 6, height: 6)), with: .color(latestColor))
         }
     }
 }

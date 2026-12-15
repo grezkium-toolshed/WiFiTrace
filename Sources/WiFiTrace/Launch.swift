@@ -140,7 +140,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let button = statusItem?.button else { return }
         let row = monitor.latest
         let check = ConnectionCheck(monitor.recentSamples(60))
-        let noise = row?.radio.noise
+        let noise = row?.radio.validNoise
         let idle = monitor.paused || monitor.sleeping
         let timedOut = row?.probe == .timeout && monitor.probeEnabled
         var icon = monitor.highNoise ? "wifi.exclamationmark" : "waveform"
@@ -173,7 +173,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             button.image = image?.withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
         }
         button.image?.isTemplate = true
-        let info = noise.map { "\($0) dBm noise" } ?? row?.radio.connectionLabel ?? "Starting"
+        let info = noise.map { "\($0) dBm noise · \(check.noise.label) · Lower is quieter" } ?? row?.radio.connectionLabel ?? "Starting"
         let status = idle ? "Sampling paused" : check.title + "\n" + info + " · Router " + (row?.delayDescription ?? "—")
         var hint = ""
         if let rhythm = monitor.pattern?.rhythm, let next = rhythm.next, rhythm.supported {

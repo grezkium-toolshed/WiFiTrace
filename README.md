@@ -32,6 +32,8 @@ This creates a locally signed app. There is no login item, account or privileged
 
 ## Read the numbers
 
+Click the **Good / Review / Poor** key above the graphs to see the [reading ranges](Docs/reading-ranges.png). A green check means good, a yellow triangle means worth reviewing and a red cross means poor. Each reading gets its own rating. A dash means no data.
+
 | Measurement | Which way is better? | Example |
 | --- | --- | --- |
 | Signal strength | Closer to zero is stronger | −55 dBm is stronger than −75 dBm. |

@@ -109,15 +109,23 @@ struct QuickPanel: View {
         let value = kind.reading(trace.rows.last)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Label(kind.title, systemImage: kind.symbol).foregroundStyle(kind.color)
-                    .font(.callout.weight(.medium))
+                Label(kind.title, systemImage: kind.symbol)
+                    .font(.callout.weight(.semibold))
                 Spacer(minLength: 0)
-                ReadingLabel(kind: kind, sample: trace.rows.last)
             }.lineLimit(1).minimumScaleFactor(0.85)
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(value.number).font(.system(size: 24, weight: .semibold, design: .rounded))
                     .lineLimit(1).minimumScaleFactor(0.7)
                 Text(value.unit).foregroundStyle(.secondary).font(.caption)
+                Spacer(minLength: 0)
+                ReadingLabel(kind: kind, sample: trace.rows.last)
+            }.lineLimit(1).minimumScaleFactor(0.85)
+            if let metric = kind.radioMetric {
+                Text(metric.direction).font(.caption).foregroundStyle(.secondary).help(metric.explanation)
+            } else if kind == .router {
+                Text("Lower is faster").font(.caption).foregroundStyle(.secondary)
+            } else if kind == .transmit {
+                Text("Local link speed").font(.caption).foregroundStyle(.secondary)
             }
             TracePlot(timeline: trace, kind: kind, level: monitor.level, cursor: nil,
                       hover: { _ in }, select: { date in
@@ -160,7 +168,7 @@ struct QuickPanel: View {
                 }
                 .help("Inspect the 15 seconds around a router check")
             HStack {
-                Text(summary.p95.map { "95% within " + Sample.ms($0) + " ms" } ?? "No reply times")
+                Text(summary.p95.map { "95% within " + Sample.ms($0, summary: true) + " ms" } ?? "No reply times")
                     .help("About 95 in 100 router replies arrived within this time. Lower is faster.")
                 Spacer()
                 Text("\(summary.timeoutCount) " + (summary.timeoutCount == 1 ? "timeout" : "timeouts"))
@@ -197,12 +205,16 @@ struct QuickPanel: View {
             metrics(trace, .noise, .transmit)
             Divider()
             info("Connection", row?.radio.connectionLabel ?? "—")
-            let signal = RadioReading(.signal, row?.radio)
-            let clarity = RadioReading(.clarity, row?.radio)
-            info("Signal strength", signal.number + " · " + signal.label)
-                .help(signal.metric.direction)
-            info("Signal clarity", clarity.number + " · " + clarity.label)
-                .help(clarity.metric.direction)
+            ForEach([TraceKind.signal, .clarity], id: \.self) { kind in
+                HStack(spacing: 6) {
+                    Text(kind.title)
+                    Text(kind.radioMetric?.direction ?? "").font(.caption).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    let value = kind.reading(row)
+                    Text(value.number + " " + value.unit)
+                    ReadingLabel(kind: kind, sample: row)
+                }.lineLimit(1).minimumScaleFactor(0.88).help(kind.explanation)
+            }
             info("Noise guide", "\(monitor.level) dBm")
             info("Display", row?.displays?.description ?? "—")
             info("Result updates", monitor.recordActivity && row?.activity?.evidence?.updates != nil ?

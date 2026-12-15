@@ -268,8 +268,8 @@ private struct AppReadings: View {
                     metric("Signal", .signal, data)
                     GridRow {
                         Text("Peak reply")
-                        Text(reply(data.before))
-                        Text(reply(data.after))
+                        GradedValue(kind: .router, value: data.before.peak)
+                        GradedValue(kind: .router, value: data.after.peak)
                     }
                     GridRow {
                         Text("Timeouts / checks")
@@ -277,17 +277,15 @@ private struct AppReadings: View {
                         Text(timeouts(data.after))
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
-                Text("Typical values need two readings per side. Counts are in parentheses. More negative noise is quieter. Higher clarity is better. Only successful replies have a delay.")
+                Text("Typical values need two readings per side. Counts are in parentheses. Lower noise is quieter. Higher signal and clarity are better. Only successful replies have a delay.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } label: {
                 if data.limitation != nil {
                     Text("Available readings · compare with care")
                 } else {
                     HStack(spacing: 12) {
-                        Label(pair(.noise, data), systemImage: TraceKind.noise.symbol)
-                            .foregroundStyle(TraceInk.radio)
-                        Label(pair(.clarity, data), systemImage: TraceKind.clarity.symbol)
-                            .foregroundStyle(.indigo)
+                        pair(.noise, data)
+                        pair(.clarity, data)
                     }.fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -298,8 +296,8 @@ private struct AppReadings: View {
     private func metric(_ title: String, _ kind: AppMeasurements.Metric, _ data: AppMeasurements) -> some View {
         GridRow {
             Text(title)
-            Text(value(kind, data.before))
-            Text(value(kind, data.after))
+            value(kind, data.before)
+            value(kind, data.after)
         }
     }
 
@@ -307,24 +305,43 @@ private struct AppReadings: View {
         value.formatted(.number.precision(.fractionLength(0...1)))
     }
 
-    private func pair(_ kind: AppMeasurements.Metric, _ data: AppMeasurements) -> String {
-        guard let first = data.before.measurement(kind).median, let second = data.after.measurement(kind).median
-        else { return kind.rawValue + " · limited data" }
-        return "\(kind.rawValue) \(number(first)) → \(number(second)) \(kind.unit)"
+    @ViewBuilder private func pair(_ kind: AppMeasurements.Metric, _ data: AppMeasurements) -> some View {
+        if let first = data.before.measurement(kind).median, let second = data.after.measurement(kind).median {
+            HStack(spacing: 4) {
+                Text(kind.rawValue)
+                if let before = kind.trace.grade(first) { ReadingMark(tone: before.tone) }
+                Text(number(first))
+                Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                if let after = kind.trace.grade(second) { ReadingMark(tone: after.tone) }
+                Text(number(second) + " " + kind.unit)
+            }
+            .accessibilityElement(children: .combine)
+            .help(kind.trace.explanation)
+        } else {
+            Text(kind.rawValue + " · limited data")
+        }
     }
 
-    private func value(_ kind: AppMeasurements.Metric, _ side: AppMeasurements.Side) -> String {
+    private func value(_ kind: AppMeasurements.Metric, _ side: AppMeasurements.Side) -> some View {
         let reading = side.measurement(kind)
-        let text = reading.median.map { number($0) + " " + kind.unit } ?? "—"
-        return "\(text) (\(reading.count))"
-    }
-
-    private func reply(_ side: AppMeasurements.Side) -> String {
-        side.peak.map { Sample.ms($0) + " ms" } ?? "—"
+        return HStack(spacing: 4) {
+            GradedValue(kind: kind.trace, value: reading.median)
+            Text("(\(reading.count))").foregroundStyle(.secondary)
+        }
     }
 
     private func timeouts(_ side: AppMeasurements.Side) -> String {
         let summary = side.readings.summary
         return summary.attempts > 0 ? "\(summary.timeoutCount) / \(summary.attempts)" : "—"
+    }
+}
+
+private extension AppMeasurements.Metric {
+    var trace: TraceKind {
+        switch self {
+        case .noise: .noise
+        case .signal: .signal
+        case .clarity: .clarity
+        }
     }
 }

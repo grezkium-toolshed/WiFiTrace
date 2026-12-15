@@ -74,7 +74,7 @@ struct Dashboard: View {
     private func history(sidebar: Bool) -> some View {
         VStack(spacing: 0) {
             controls(sidebar: sidebar)
-                .padding(.bottom, 15)
+                .padding(.bottom, 11)
             if let name = monitor.reviewName {
                 HStack(spacing: 7) {
                     Image(systemName: "doc.text")
@@ -92,15 +92,23 @@ struct Dashboard: View {
                 }.foregroundStyle(TraceInk.warning).padding(.bottom, 10)
             }
             selectionBar
-                .padding(.bottom, 12)
+                .padding(.bottom, 10)
+            if monitor.module != .traffic {
+                HStack(spacing: 10) {
+                    ReadingKey()
+                    Spacer(minLength: 0)
+                    Text("Lower noise and delay are better. Higher signal and clarity are better.")
+                        .font(.callout).lineLimit(1).minimumScaleFactor(0.85)
+                }.padding(.bottom, 9)
+            }
             if monitor.module == .all {
                 allGraphs
             } else {
                 pairedGraphs
             }
-            footer.padding(.top, 13)
+            footer.padding(.top, 10)
         }
-        .padding(.horizontal, 19).padding(.vertical, 16)
+        .padding(.horizontal, 19).padding(.vertical, 12)
         .background(Color(nsColor: .windowBackgroundColor))
         .dropDestination(for: URL.self) { urls, _ in
             guard monitor.investigation == nil, let url = urls.first,
@@ -140,12 +148,12 @@ struct Dashboard: View {
             }
             .font(.caption).foregroundStyle(.secondary)
             .padding(.leading, 38).padding(.trailing, 9).padding(.top, 6)
-            Divider().padding(.vertical, 12)
+            Divider().padding(.vertical, 9)
             sectionHeader(kind: secondTrace)
             plot(secondTrace)
             TimeScale(timeline: trace).padding(.top, 3)
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
+        .padding(.horizontal, 16).padding(.vertical, 12)
         .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.primary.opacity(0.09), lineWidth: 0.8))
         linkStrip.padding(.top, 11)
@@ -388,8 +396,8 @@ struct Dashboard: View {
                     Text("Clarity").tag(TraceKind.clarity)
                 }.labelsHidden().pickerStyle(.segmented).frame(width: 181).controlSize(.small)
             } else if kind == .noise {
-                Text("More negative is quieter").font(.caption).foregroundStyle(.secondary)
-            } else if kind == .router && trace.timeoutCount == 0 {
+                Text("Lower is better · −95 is quieter than −75").font(.caption).foregroundStyle(.secondary)
+            } else if kind == .router {
                 Text("Lower is faster").font(.caption).foregroundStyle(.secondary)
             } else if kind == .transmit {
                 Text("Mac to Wi-Fi point").font(.caption).foregroundStyle(.secondary)
@@ -401,11 +409,12 @@ struct Dashboard: View {
                     .font(.caption).foregroundStyle(.red)
             }
             ReadingLabel(kind: kind, sample: displayed)
+                .fixedSize()
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(value.number).font(.system(size: value.unit.isEmpty ? 17 : 25, weight: .semibold, design: .rounded))
-                    .monospacedDigit().foregroundStyle(kind == .router && displayed?.probe == .timeout ? Color.red : .primary)
+                    .monospacedDigit().foregroundStyle(kind == .router && displayed?.probe == .timeout ? TraceInk.poor : .primary)
                 Text(value.unit).font(.callout).foregroundStyle(.secondary)
-            }
+            }.fixedSize().help(kind.explanation)
         }.padding(.bottom, 5)
     }
 
@@ -414,7 +423,7 @@ struct Dashboard: View {
             monitor.trafficEnabled ? nil : "Traffic measurement is off") : nil
         return TracePlot(timeline: trace, kind: kind, level: monitor.level, cursor: cursor,
                          hover: { hovered = $0 }, select: inspect, missing: missing, actions: graphActions)
-            .frame(minHeight: 75, maxHeight: .infinity)
+            .frame(minHeight: 49, maxHeight: .infinity)
             .help("Click to inspect 15 seconds around this time")
     }
 
@@ -438,15 +447,15 @@ struct Dashboard: View {
 
     private var linkStrip: some View {
         let radio = displayed?.radio
-        return HStack(spacing: 12) {
+        return HStack(spacing: 8) {
             Label(radio?.connectionLabel ?? "No sample", systemImage: "wifi")
                 .lineLimit(1).minimumScaleFactor(0.85)
             Spacer(minLength: 0)
             HStack(spacing: 5) {
-                Text("Signal " + (radio?.validSignal.map { "\($0) dBm" } ?? "—"))
+                Text("Signal " + RadioReading(.signal, radio).number)
                 ReadingLabel(kind: .signal, sample: displayed)
             }
-            .help("Closer to zero is stronger. −55 dBm is stronger than −75 dBm.")
+            .help(TraceKind.signal.explanation)
             Text("Link " + (radio?.txMbps.map { "\(Int($0.rounded())) Mbps" } ?? "—"))
                 .help("Transmit link rate reported by macOS, separate from internet speed.")
             Spacer(minLength: 0)
@@ -467,7 +476,7 @@ struct Dashboard: View {
             HStack {
                 Text("Wi-Fi details").font(.headline)
                 Spacer()
-                Text("Clarity  " + (margin.map { "\($0) dB" } ?? "—")).monospacedDigit()
+                Text("Clarity (SNR)  " + (margin.map { "\($0) dB" } ?? "—")).monospacedDigit()
                 ReadingLabel(kind: .clarity, sample: row)
                 Text("·  Higher is better").font(.caption).foregroundStyle(.secondary)
             }
@@ -546,9 +555,9 @@ struct Dashboard: View {
                 Text(name).fontWeight(active ? .medium : .regular)
             }.frame(maxWidth: .infinity, alignment: .leading)
             Text(group.count.formatted())
-            Text(group.medianNoise.map { $0.formatted(.number.precision(.fractionLength(0...1))) + " dBm" } ?? "—")
+            GradedValue(kind: .noise, value: group.medianNoise)
                 .help("\(group.noiseCount) valid noise readings")
-            Text(group.p95.map { Sample.ms($0) + " ms" } ?? "—")
+            GradedValue(kind: .router, value: group.p95)
                 .help("95% of successful replies came back in this time or less. Timeouts are counted separately.")
             Text(group.attempts > 0 ? "\(group.timeoutCount) / \(group.attempts)" : "—")
         }.monospacedDigit()
@@ -576,15 +585,16 @@ struct Dashboard: View {
     private var guide: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("How to read WiFiTrace").font(.headline)
-            Text("Signal is what your Mac hears from Wi-Fi. −55 dBm is stronger than −75 dBm. Move closer if the signal is weak.")
-            Text("Noise is the background. −95 dBm is quieter than −75 dBm. The dashed line is a personal guide.")
+            Text("Green means good, yellow means review and red means poor. Each reading gets its own rating. A strong signal can still stand out in high noise. Look at clarity and router replies together.")
+            Text("Noise and signal use dBm. Lower noise is better. −95 dBm is quieter than −75 dBm. The dashed noise guide is yours to adjust.")
+            Text("For signal, higher is better. −55 dBm is closer to zero and stronger than −75 dBm. Move closer if the signal is weak.")
             Text("Clarity is the gap between signal and noise, also called the signal-to-noise ratio. A signal of −60 dBm with noise of −90 dBm gives 30 dB. A bigger gap is better. Aim for 25 dB or more for calls.")
             Text("Wi-Fi link rate describes the local connection. Download and upload show current use. Neither measures your internet speed.")
             Text("Router delay measures a local round trip over Wi-Fi. A red triangle means no reply within 1.2 seconds. Select a timeout in the event list to jump to the first missed reply in a group. Some routers ignore probes.")
             Text("Purple bars mark external screens. Vertical lines show display or Wi-Fi changes. Blue dots show activity and orange dots show markers. Click a graph to inspect 15 seconds, or right-click to zoom or flag a time.")
             Text("All graphs shares a time axis across readings. Click a graph label to expand it. Top process CPU shows the busiest measured process at each point. That process can change.")
             Text("Clues → Apps shows processes near each incident. Timings compares repeated stalls with the times between them. Optional activity recording stays on this Mac and is excluded from CSV files.")
-            Text("Clues → Compare before and after shows what changed around a marker or display change. Choose Connection summary for a plain-language report of this range.")
+            Text("Clues → Compare before and after shows what changed around a marker or device change. Choose Connection summary for a plain-language report of this range.")
             Text("The table groups connected readings across this range. “95% within” describes the slower end of successful replies. Timeouts are separate. Compare similar networks, locations and workloads.")
             Text("Missing readings appear as gaps or dashes. This app stores no network names, addresses or display identifiers.")
         }.font(.callout).fixedSize(horizontal: false, vertical: true).padding(18).frame(width: 354)

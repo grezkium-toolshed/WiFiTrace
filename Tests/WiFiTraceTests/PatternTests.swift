@@ -255,6 +255,11 @@ final class PatternTests: XCTestCase {
         rows[0].probe = .unavailable
         let history = ReplyHistory(rows: rows, start: start, end: start.addingTimeInterval(40), count: 4)
         XCTAssertEqual(history.columns, [.timeout, .slow, .unknown, .timeout])
+        var mixed = samples(through: 6)
+        mixed[1].latency = 70
+        mixed[3].latency = 200
+        let colors = ReplyHistory(rows: mixed, start: start, end: start.addingTimeInterval(10), count: 2)
+        XCTAssertEqual(colors.columns, [.elevated, .slow])
         let partial = Timeline(Array(rows.suffix(3)), end: start.addingTimeInterval(40), fixedRange: true)
         XCTAssertEqual(partial.duration, 300)
         XCTAssertEqual(TraceKind.signal.reading(rows.last).number, "—")

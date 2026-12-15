@@ -145,20 +145,20 @@ struct ComparisonView: View {
             }
             GridRow {
                 Label("Signal", systemImage: "wifi").foregroundStyle(TraceInk.radio)
-                value(a.medianSignal, a.signalCount)
-                value(b.medianSignal, b.signalCount)
+                value(.signal, a.medianSignal, a.signalCount)
+                value(.signal, b.medianSignal, b.signalCount)
                 change(a.medianSignal, b.medianSignal, more: "stronger", less: "weaker")
             }
             GridRow {
                 Label("Noise", systemImage: "waveform").foregroundStyle(TraceInk.radio)
-                value(a.summary.medianNoise, a.summary.noiseCount)
-                value(b.summary.medianNoise, b.summary.noiseCount)
+                value(.noise, a.summary.medianNoise, a.summary.noiseCount)
+                value(.noise, b.summary.medianNoise, b.summary.noiseCount)
                 change(a.summary.medianNoise, b.summary.medianNoise, more: "noisier", less: "quieter")
             }
             GridRow {
                 Label("Clarity", systemImage: "antenna.radiowaves.left.and.right").foregroundStyle(TraceInk.radio)
-                value(a.medianClarity, a.clarityCount, unit: "dB")
-                value(b.medianClarity, b.clarityCount, unit: "dB")
+                value(.clarity, a.medianClarity, a.clarityCount)
+                value(.clarity, b.medianClarity, b.clarityCount)
                 change(a.medianClarity, b.medianClarity, more: "clearer", less: "less clear")
             }
             GridRow {
@@ -185,16 +185,16 @@ struct ComparisonView: View {
         return Text("\(magnitude) \(unit) " + (delta > 0 ? more : less))
     }
 
-    private func value(_ reading: Double?, _ count: Int, unit: String = "dBm") -> some View {
+    private func value(_ kind: TraceKind, _ reading: Double?, _ count: Int) -> some View {
         VStack(alignment: .leading) {
-            Text(reading.map { $0.formatted() + " " + unit } ?? "—")
+            GradedValue(kind: kind, value: reading)
             Text(count == 1 ? "1 reading" : "\(count) readings").font(.caption).foregroundStyle(.secondary)
         }
     }
 
     private func replies(_ summary: Summary) -> some View {
         VStack(alignment: .leading) {
-            Text(summary.p95.map { $0.formatted(.number.precision(.fractionLength(0...1))) + " ms" } ?? "—")
+            GradedValue(kind: .router, value: summary.p95)
             let count = summary.attempts - summary.timeoutCount
             Text(count == 1 ? "1 reply" : "\(count) replies").font(.caption).foregroundStyle(.secondary)
         }

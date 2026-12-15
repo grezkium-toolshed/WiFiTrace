@@ -32,7 +32,7 @@ enum TraceKind: CaseIterable {
         case .noise: "Wi-Fi noise"
         case .router: "Router delay"
         case .signal: "Signal strength"
-        case .clarity: "Signal clarity"
+        case .clarity: "Signal clarity (SNR)"
         case .transmit: "Wi-Fi link rate"
         case .download: "Download"
         case .upload: "Upload"
@@ -67,6 +67,41 @@ enum TraceKind: CaseIterable {
     var radioLevel: Bool { self == .noise || self == .signal || self == .clarity }
     var traffic: Bool { self == .download || self == .upload }
 
+    var radioMetric: RadioReading.Metric? {
+        switch self {
+        case .noise: .noise
+        case .signal: .signal
+        case .clarity: .clarity
+        default: nil
+        }
+    }
+
+    var explanation: String {
+        if let radioMetric { return radioMetric.explanation }
+        return self == .router ? "Lower is faster. This measures a round trip to your local router." : ""
+    }
+
+    func grade(_ value: Double?) -> (label: String, tone: RadioReading.Tone)? {
+        guard let value, value.isFinite else { return nil }
+        if let radioMetric {
+            guard self == .clarity || (-127.0..<0).contains(value) else { return nil }
+            return radioMetric.grade(value)
+        }
+        guard self == .router, value >= 0 else { return nil }
+        if value >= 200 { return ("Very slow", .problem) }
+        if value >= 100 { return ("Slow", .caution) }
+        if value >= 50 { return ("Elevated", .caution) }
+        return ("Quick", .good)
+    }
+
+    func grade(for sample: Sample?) -> (label: String, tone: RadioReading.Tone)? {
+        guard let sample else { return nil }
+        if self == .router && sample.usableProbe && sample.probe == .timeout {
+            return ("Timeout", .problem)
+        }
+        return grade(value(sample))
+    }
+
     func value(_ sample: Sample) -> Double? {
         switch self {
         case .noise: sample.radio.validNoise.map(Double.init)
@@ -83,11 +118,11 @@ enum TraceKind: CaseIterable {
     func reading(_ sample: Sample?) -> (number: String, unit: String) {
         let v = sample.flatMap(value)
         switch self {
-        case .signal, .noise: return (v.map { String(Int($0)) } ?? "—", "dBm")
-        case .clarity: return (v.map { String(Int($0)) } ?? "—", "dB")
+        case .signal, .noise, .clarity:
+            return (v.map { $0 < 0 ? "−\(Int(-$0))" : String(Int($0)) } ?? "—", self == .clarity ? "dB" : "dBm")
         case .router:
             if let sample, sample.probe != .reply { return (sample.delayDescription, "") }
-            return (v.map(Sample.ms) ?? "—", "ms")
+            return (v.map { Sample.ms($0) } ?? "—", "ms")
         case .transmit: return (v.map { String(Int($0.rounded())) } ?? "—", "Mbps")
         case .topCPU: return (v.map { String(Int($0.rounded())) } ?? "—", "%")
         case .download, .upload:
@@ -146,20 +181,21 @@ struct ReplyHistory: View {
     let count: Int
 
     enum State: Int {
-        case unknown, normal, slow, timeout
+        case unknown, normal, elevated, slow, timeout
         var color: Color {
             switch self {
             case .unknown: Color.secondary.opacity(0.15)
-            case .normal: TraceInk.radio
-            case .slow: TraceInk.warning
-            case .timeout: .red
+            case .normal: TraceInk.good
+            case .elevated: TraceInk.review
+            case .slow, .timeout: TraceInk.poor
             }
         }
         var fraction: CGFloat {
             switch self {
             case .unknown: 0.18
-            case .normal: 0.46
-            case .slow: 0.73
+            case .normal: 0.39
+            case .elevated: 0.6
+            case .slow: 0.80
             case .timeout: 1
             }
         }
@@ -171,7 +207,13 @@ struct ReplyHistory: View {
         var result = [State](repeating: .unknown, count: count)
         for row in rows where row.time >= start && row.time <= end && row.usableProbe {
             let i = min(count - 1, Int(row.time.timeIntervalSince(start) / duration * Double(count)))
-            let state: State = row.probe == .timeout ? .timeout : row.slowProbe ? .slow : .normal
+            let state: State
+            switch TraceKind.router.grade(for: row)?.tone {
+            case .good: state = .normal
+            case .caution: state = .elevated
+            case .problem: state = row.probe == .timeout ? .timeout : .slow
+            default: state = .unknown
+            }
             if state.rawValue > result[i].rawValue { result[i] = state }
         }
         return result
@@ -190,7 +232,7 @@ struct ReplyHistory: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Router reply history")
-        .accessibilityValue("\(cells.filter { $0 == .slow }.count) slow intervals, \(cells.filter { $0 == .timeout }.count) with timeouts, \(cells.filter { $0 == .unknown }.count) without measurements")
-        .help("Each bar shows the worst probe in that interval. Short means under 200 ms, medium means slow and tall means timeout. Gray marks missing data.")
+        .accessibilityValue("\(cells.filter { $0 == .elevated }.count) elevated intervals, \(cells.filter { $0 == .slow }.count) very slow, \(cells.filter { $0 == .timeout }.count) with timeouts, \(cells.filter { $0 == .unknown }.count) without measurements")
+        .help("Each bar shows the worst check in five seconds. Green is under 50 ms, yellow is 50 to under 200 ms and red is 200 ms or slower. The tallest bars are timeouts. Gray means no reading.")
     }
 }

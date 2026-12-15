@@ -29,7 +29,7 @@ struct AlignedGraphs: View {
 
     var body: some View {
         let showing = sample
-        let labelWidth: CGFloat = dense ? 121 : 141
+        let labelWidth: CGFloat = dense ? 135 : 156
         VStack(spacing: 0) {
             ForEach(kinds, id: \.self) { kind in
                 if kind != .noise { Divider() }
@@ -75,6 +75,7 @@ struct AlignedGraphs: View {
         }
         .lineLimit(1).minimumScaleFactor(0.80).monospacedDigit()
         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        .help(kind.explanation)
         .accessibilityElement(children: .combine)
     }
 }

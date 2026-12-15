@@ -113,8 +113,9 @@ struct MomentInspector: View {
                 if local, let range, range.contains(selected) {
                     FlagTimeButton(flags: monitor.flags, moment: selected)
                 }
-                Text("Select an event or graph point to align the readings.")
-                    .font(.caption).foregroundStyle(.secondary)
+                ReadingKey()
+                Text("Click to align").font(.caption).foregroundStyle(.secondary)
+                    .help("Select an event or graph point to align the readings.")
                 Spacer(minLength: 4)
                 Button("Center here") {
                     anchor = selected
@@ -238,10 +239,20 @@ struct MomentInspector: View {
                     HStack {
                         Text(stamp(sample.time)).fontWeight(.medium)
                         Spacer()
+                        if let grade = TraceKind.router.grade(for: sample) {
+                            ReadingMark(tone: grade.tone)
+                        }
                         Text("Router " + sample.delayDescription)
-                            .foregroundStyle(sample.slowProbe ? TraceInk.warning : Color.secondary)
                     }.font(.callout.monospacedDigit())
-                    note(radio(sample))
+                    HStack(spacing: 8) {
+                        ForEach([TraceKind.noise, .signal, .clarity], id: \.self) { kind in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(kind == .noise ? "Noise" : kind == .signal ? "Signal" : "Clarity")
+                                    .foregroundStyle(.secondary)
+                                GradedValue(kind: kind, value: kind.value(sample))
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }.font(.caption).minimumScaleFactor(0.85)
                     if let load = sample.activity?.workload?.cpuLabel { note("Top CPU · " + load) }
                 }
                 .padding(6).frame(maxWidth: .infinity, alignment: .leading)

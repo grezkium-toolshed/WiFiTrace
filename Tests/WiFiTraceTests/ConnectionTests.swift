@@ -69,6 +69,37 @@ final class ConnectionTests: XCTestCase {
         XCTAssertEqual(ConnectionCheck([sample(0), sample(2), sample(4, signal: -42, noise: -75)]).state, .good)
     }
 
+    func testReadingColorsAtCutoffsAndWhenDataIsMissing() {
+        typealias Tone = RadioReading.Tone
+        let boundaries: [(TraceKind, [Double], [Tone])] = [
+            (.noise, [-90, -89.5, -81, -80], [.good, .caution, .caution, .problem]),
+            (.signal, [-75, -74.5, -68, -67], [.problem, .caution, .caution, .good]),
+            (.clarity, [19, 20, 24.5, 25], [.problem, .caution, .caution, .good]),
+            (.router, [49, 50, 100, 199, 200], [.good, .caution, .caution, .caution, .problem])
+        ]
+        for (kind, values, tones) in boundaries {
+            XCTAssertEqual(values.compactMap { kind.grade($0)?.tone }, tones, kind.title)
+            XCTAssertNil(kind.grade(for: nil))
+        }
+        let noisy = sample(0, .timeout, signal: -42, noise: -75)
+        XCTAssertEqual(TraceKind.noise.grade(for: noisy)?.tone, .problem)
+        XCTAssertEqual(TraceKind.clarity.grade(for: noisy)?.tone, .good)
+        XCTAssertEqual(TraceKind.router.grade(for: noisy)?.tone, .problem)
+        let partial = sample(1, .unavailable, noise: 0)
+        for kind in [TraceKind.noise, .clarity, .router] {
+            XCTAssertNil(kind.grade(for: partial))
+        }
+        XCTAssertNil(TraceKind.router.grade(for: sample(2, .disabled)))
+        XCTAssertNil(TraceKind.noise.grade(0))
+        XCTAssertEqual(TraceKind.clarity.grade(0)?.tone, .problem)
+        for boundary in [50.0, 100, 200] {
+            XCTAssertNotEqual(Sample.ms(boundary - 0.02), Sample.ms(boundary))
+        }
+        XCTAssertEqual(Sample.ms(73.6, summary: true), (73.6).formatted())
+        XCTAssertNil(TraceKind.upload.grade(1_500_000))
+        XCTAssertEqual(ConnectionCheck([sample(3, signal: -66, noise: -84)]).state, .lowClarity)
+    }
+
     func testAggregateTrafficCanBeGraphedWithoutRecordingNames() throws {
         let load = Workload(cpuName: "Private Process", cpuPercent: 91, otherBusyProcesses: nil,
                             receivedPerSecond: 41234, sentPerSecond: 56789)

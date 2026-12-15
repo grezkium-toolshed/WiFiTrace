@@ -35,6 +35,10 @@ The purple bar under the noise graph means an external display was active. Purpl
 
 ### Reading guides
 
+Click **Good / Review / Poor** above the graphs or in the 15-second inspector to see the ranges. A green check means good, a yellow triangle means review and a red cross means poor. Each rating describes one measurement. For example, −75 dBm noise is high, but a −42 dBm signal still gives 33 dB of clarity. Always check the delay and clarity alongside noise.
+
+The lines for noise, signal, clarity and router replies change color as readings change. Each column keeps the worst rating in it when zoomed out. Select a point to check the individual sample. Gaps and dashes mean no reading. The Wi-Fi link rate, transfer rates and CPU graphs keep their own colors because a high value can be normal.
+
 | Reading | Labels | What to try |
 | --- | --- | --- |
 | Signal in dBm | Strong at −67 or higher, fair from −74 to −68, weak at −75 or lower | Move closer to the router or mesh point and check the same task again. |
@@ -48,7 +52,7 @@ These are WiFiTrace's practical guides. Signal requirements vary with the hardwa
 
 When Wi-Fi is the primary route, WiFiTrace sends one small ICMP echo to the local IPv4 gateway about every two seconds. It binds to the Wi-Fi interface and limits the request to one hop. A timeout means no accepted reply arrived within 1.2 seconds. Some routers ignore or deprioritize these requests. A VPN, Ethernet route or Local Network permissions may prevent a measurement. Gaps, disabled checks and unavailable routes are excluded from the reply counts.
 
-In Quick View the router strip keeps the worst observation in each five-second interval. Short green bars are replies under 200 ms, taller amber bars indicate 200 ms or more, red bars include a timeout and gray bars lack measurements. The optional menu bar history covers one minute in two-second columns with a logarithmic delay scale.
+In Quick View the router strip keeps the worst observation in each five-second interval. Green bars indicate replies below 50 ms, yellow bars indicate 50 to under 200 ms, and red bars indicate 200 ms or more or a timeout. The tallest bars are timeouts. Gray marks intervals without measurements. The optional menu bar history covers one minute in two-second columns with a logarithmic delay scale.
 
 ## Comparing one change
 

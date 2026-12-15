@@ -19,9 +19,35 @@ struct RadioReading: Equatable, Sendable {
 
         var direction: String {
             switch self {
-            case .signal: "Closer to zero is stronger"
-            case .noise: "More negative is quieter"
-            case .clarity: "A bigger gap is better"
+            case .signal: "Higher is stronger"
+            case .noise: "Lower is quieter"
+            case .clarity: "Higher is clearer"
+            }
+        }
+
+        var explanation: String {
+            switch self {
+            case .signal: "Higher is stronger. −55 dBm is closer to zero and stronger than −75 dBm."
+            case .noise: "Lower is quieter. −95 dBm is more negative and quieter than −75 dBm."
+            case .clarity: "Higher is clearer. Signal minus noise gives the signal-to-noise ratio (SNR) in dB. Aim for 25 dB or more for calls."
+            }
+        }
+
+        // Use the same guides for individual samples and fractional medians.
+        func grade(_ value: Double) -> (label: String, tone: Tone) {
+            switch self {
+            case .signal:
+                if value >= -67 { return ("Strong", .good) }
+                if value > -75 { return ("Fair", .caution) }
+                return ("Weak", .problem)
+            case .noise:
+                if value <= -90 { return ("Quiet", .good) }
+                if value < -80 { return ("Moderate", .caution) }
+                return ("High", .problem)
+            case .clarity:
+                if value >= 25 { return ("Clear", .good) }
+                if value >= 20 { return ("Fair", .caution) }
+                return ("Low", .problem)
             }
         }
     }
@@ -50,21 +76,7 @@ struct RadioReading: Equatable, Sendable {
             tone = .unknown
             return
         }
-        // Practical guides for calls, not claims about the user's internet service.
-        switch metric {
-        case .signal:
-            if value >= -67 { label = "Strong"; tone = .good }
-            else if value > -75 { label = "Fair"; tone = .caution }
-            else { label = "Weak"; tone = .problem }
-        case .noise:
-            if value <= -90 { label = "Quiet"; tone = .good }
-            else if value < -80 { label = "Moderate"; tone = .unknown }
-            else { label = "High"; tone = .caution }
-        case .clarity:
-            if value >= 25 { label = "Clear"; tone = .good }
-            else if value >= 20 { label = "Fair"; tone = .caution }
-            else { label = "Low"; tone = .problem }
-        }
+        (label, tone) = metric.grade(Double(value))
     }
 }
 
@@ -122,7 +134,7 @@ struct ConnectionCheck: Sendable {
             return (.weak, "The Wi-Fi signal is weak", "Weak", "Move closer to the router or mesh point. Watch whether signal strength and router replies improve together.", .problem)
         }
         if clarity.tone == .problem {
-            if noise.tone == .caution {
+            if noise.tone == .problem {
                 return (.noisy, "Noise is competing with your signal", "Noisy", "Try moving nearby cables or accessories away from the Mac, one at a time. Watch whether clarity improves.", .problem)
             }
             return (.lowClarity, "The signal barely stands out", "Low clarity", "Background noise is close to the signal level. Move nearer the router and check the gap again.", .problem)
@@ -142,7 +154,7 @@ struct ConnectionCheck: Sendable {
         if recent.count >= 3, recent.suffix(3).allSatisfy(\.elevatedReply) {
             return (.highDelay, "The router is responding slowly", "Slow", "Three replies in a row took at least 100 ms. Pause a large transfer or move closer and compare again.", .caution)
         }
-        if noise.tone == .caution && clarity.tone != .good {
+        if noise.tone == .problem && clarity.tone != .good {
             return (.noisy, "Background noise is high", "Noisy", "Try changing the position of one nearby device or cable. Noise alone can’t identify the source.", .caution)
         }
         if signal.tone == .caution || clarity.tone == .caution {

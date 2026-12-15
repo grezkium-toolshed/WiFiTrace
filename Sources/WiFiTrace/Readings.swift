@@ -120,8 +120,13 @@ struct Sample: Codable, Equatable, Sendable, Identifiable {
         case .reply: return latency.map { Self.ms($0) + " ms" } ?? "—"
         }
     }
-    static func ms(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(value < 10 ? 1 : 0)))
+    static func ms(_ value: Double, summary: Bool = false) -> String {
+        // Avoid displaying "50 ms · Quick" for a reading just below 50 ms.
+        if [50.0, 100, 200].contains(where: { value < $0 && value.rounded() == $0 }) {
+            return value.formatted(.number.rounded(rule: .down).precision(.fractionLength(1)))
+        }
+        if summary { return value.formatted(.number.precision(.fractionLength(0...1))) }
+        return value.formatted(.number.precision(.fractionLength(value < 10 ? 1 : 0)))
     }
 }
 
