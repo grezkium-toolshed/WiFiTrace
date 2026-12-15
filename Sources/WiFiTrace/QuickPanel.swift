@@ -22,7 +22,7 @@ struct QuickPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             Picker("Live module", selection: $section) {
-                ForEach(LiveModule.allCases) { Text($0.rawValue).tag($0) }
+                ForEach([LiveModule.overview, .radio, .traffic]) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented).labelsHidden()
             if monitor.reviewName != nil {
                 Label("Live readings · CSV review is open separately", systemImage: "doc.text")
@@ -30,21 +30,25 @@ struct QuickPanel: View {
             }
             Group {
                 switch section {
-                case .overview: overview(trace)
+                case .overview, .all: overview(trace)
                 case .radio: radio(trace)
                 case .traffic: traffic(trace)
                 }
             }
             Divider()
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 jump("Apps", icon: "square.stack.3d.up", pane: .apps)
                 jump("Timings", icon: "clock", pane: .timings)
                 Spacer(minLength: 3)
+                if monitor.reviewName == nil {
+                    Button { open(.all, nil) } label: { Image(systemName: "chart.xyaxis.line") }
+                        .help("All graphs").accessibilityLabel("All graphs")
+                }
                 Button { open(section, nil) } label: {
-                    Label("Dashboard", systemImage: "arrow.up.forward.square")
+                    Label(monitor.reviewName == nil ? "Dashboard" : "Back to review", systemImage: "arrow.up.forward.square")
                 }
                 .help("Open the full window")
-            }.controlSize(.regular)
+            }.controlSize(.small)
         }
         .font(.callout)
         .padding(16).frame(width: 368)
@@ -71,7 +75,8 @@ struct QuickPanel: View {
                 MenuPreferences(monitor: monitor)
                 Divider()
                 Toggle("Measure router delay", isOn: $monitor.probeEnabled)
-                Toggle("Record local activity", isOn: $monitor.recordActivity)
+                Toggle("Measure Wi-Fi traffic", isOn: $monitor.trafficEnabled)
+                Toggle("Record app and device activity", isOn: $monitor.recordActivity)
                 Divider()
                 Button("Quit WiFiTrace") { NSApp.terminate(nil) }
             } label: { Image(systemName: "gearshape") }
@@ -103,17 +108,26 @@ struct QuickPanel: View {
     private func metric(_ kind: TraceKind, trace: Timeline) -> some View {
         let value = kind.reading(trace.rows.last)
         return VStack(alignment: .leading, spacing: 4) {
-            Label(kind.title, systemImage: kind.symbol).foregroundStyle(kind.color)
-                .font(.callout.weight(.medium))
+            HStack(spacing: 4) {
+                Label(kind.title, systemImage: kind.symbol).foregroundStyle(kind.color)
+                    .font(.callout.weight(.medium))
+                Spacer(minLength: 0)
+                ReadingLabel(kind: kind, sample: trace.rows.last)
+            }.lineLimit(1).minimumScaleFactor(0.85)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(value.number).font(.system(size: 24, weight: .semibold, design: .rounded))
                     .lineLimit(1).minimumScaleFactor(0.7)
                 Text(value.unit).foregroundStyle(.secondary).font(.caption)
             }
             TracePlot(timeline: trace, kind: kind, level: monitor.level, cursor: nil,
-                      hover: { _ in }, select: { _ in open(section, nil) }, compact: true)
+                      hover: { _ in }, select: { date in
+                          guard monitor.reviewName == nil, !monitor.loadingRecording else { return }
+                          open(section, nil)
+                          monitor.inspection = .init(id: date)
+                      }, compact: true, missing: kind.traffic && !monitor.trafficEnabled ? "Traffic off" : nil)
                 .frame(height: 48)
-                .help("Open the full history")
+                .disabled(monitor.reviewName != nil)
+                .help(monitor.reviewName == nil ? "Inspect 15 seconds here" : "A CSV is open in the dashboard")
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -128,12 +142,26 @@ struct QuickPanel: View {
                 if summary.attempts > 0 {
                     Text("\(summary.attempts - summary.timeoutCount) of \(summary.attempts)")
                 } else {
-                    Text(monitor.probeEnabled ? "No usable route" : "Off").foregroundStyle(.secondary)
+                    Text(monitor.probeEnabled ? "No checks" : "Off").foregroundStyle(.secondary)
                 }
             }
             ReplyHistory(rows: trace.rows, start: trace.start, end: trace.end, count: 60).frame(height: 23)
+                .overlay {
+                    GeometryReader { geo in
+                        Color.clear.contentShape(Rectangle()).onTapGesture { point in
+                            guard monitor.reviewName == nil, !monitor.loadingRecording else { return }
+                            let fraction = min(1, max(0, point.x / max(1, geo.size.width)))
+                            let column = min(59, Int(fraction * 60))
+                            let date = trace.start.addingTimeInterval((Double(column) + 0.5) * 5)
+                            open(.overview, nil)
+                            monitor.inspection = .init(id: date)
+                        }
+                    }
+                }
+                .help("Inspect the 15 seconds around a router check")
             HStack {
-                Text("p95 " + (summary.p95.map { Sample.ms($0) + " ms" } ?? "—"))
+                Text(summary.p95.map { "95% within " + Sample.ms($0) + " ms" } ?? "No reply times")
+                    .help("About 95 in 100 router replies arrived within this time. Lower is faster.")
                 Spacer()
                 Text("\(summary.timeoutCount) " + (summary.timeoutCount == 1 ? "timeout" : "timeouts"))
                     .foregroundStyle(summary.timeoutCount > 0 ? Color.red : Color.secondary)
@@ -169,7 +197,12 @@ struct QuickPanel: View {
             metrics(trace, .noise, .transmit)
             Divider()
             info("Connection", row?.radio.connectionLabel ?? "—")
-            info("Signal strength", row?.radio.signal.map { "\($0) dBm" } ?? "Unavailable")
+            let signal = RadioReading(.signal, row?.radio)
+            let clarity = RadioReading(.clarity, row?.radio)
+            info("Signal strength", signal.number + " · " + signal.label)
+                .help(signal.metric.direction)
+            info("Signal clarity", clarity.number + " · " + clarity.label)
+                .help(clarity.metric.direction)
             info("Noise guide", "\(monitor.level) dBm")
             info("Display", row?.displays?.description ?? "—")
             info("Result updates", monitor.recordActivity && row?.activity?.evidence?.updates != nil ?
@@ -177,11 +210,14 @@ struct QuickPanel: View {
         }
     }
 
-    @ViewBuilder private func traffic(_ trace: Timeline) -> some View {
-        if monitor.recordActivity {
-            VStack(alignment: .leading, spacing: 9) {
-                metrics(trace, .download, .upload)
-                Divider()
+    private func traffic(_ trace: Timeline) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            metrics(trace, .download, .upload)
+            if !monitor.trafficEnabled {
+                Toggle("Measure Wi-Fi traffic", isOn: $monitor.trafficEnabled)
+            }
+            Divider()
+            if monitor.recordActivity {
                 Text("Top CPU processes").font(.headline)
                 let leaders = trace.rows.last?.activity?.workload?.leaders ?? []
                 if leaders.isEmpty {
@@ -192,14 +228,11 @@ struct QuickPanel: View {
                 }
                 Text("100% CPU equals one core. Traffic is for all apps combined.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Toggle("Record app and device activity", isOn: $monitor.recordActivity)
+                Text("Turn this on to see process names, CPU use and device changes in local history.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-        } else {
-            VStack(alignment: .leading, spacing: 12) {
-                Label("Local activity is off", systemImage: "lock").font(.headline)
-                Text("Turn it on to see Wi-Fi traffic, busy processes and app starts. These readings stay in local history for up to a day.")
-                    .fixedSize(horizontal: false, vertical: true)
-                Toggle("Record local activity", isOn: $monitor.recordActivity)
-            }.frame(height: 220)
         }
     }
 

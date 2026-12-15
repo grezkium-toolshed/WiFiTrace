@@ -59,13 +59,14 @@ struct AppsView: View {
                         Text("All").tag(2)
                     }.labelsHidden().pickerStyle(.segmented).frame(width: 223)
                 }
-                Text("Starts and busy processes in the 5 seconds before an issue. A flag keeps an app at the top. Names may be shortened by macOS.")
+                Text("Compare Wi-Fi before and after each event. Nearby starts can share readings. A flag keeps an app at the top. Names may be shortened by macOS.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         if leads.isEmpty {
                             if !monitor.recordActivity && !report.hasActivity {
-                                Text("Enable local activity under … to collect app evidence.")
+                                Text("Activity recording is off. Enable it to compare app and helper starts with slowdowns. Process and device names stay on this Mac.")
+                                Button("Enable app and device activity") { monitor.recordActivity = true }
                             } else if scope == 1 {
                                 Text("No matching flags. Use the flag beside an app to keep it here.")
                             } else if query.isEmpty {
@@ -78,8 +79,9 @@ struct AppsView: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 5)
                 }.id("\(scope)-\(query)")
             }.font(.callout)
-            .onAppear {
-                if let name = monitor.appFocus {
+            .onChange(of: monitor.appFocus, initial: true) { _, name in
+                if let name {
+                    scope = 2
                     query = flags.names[name] ?? name
                     monitor.appFocus = nil
                 }
@@ -123,6 +125,19 @@ struct AppsView: View {
                 Text(processLine(item)).font(.caption).foregroundStyle(.secondary)
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
+            if let moment = item.moments.first {
+                activity(moment)
+                if item.moments.count > 1 {
+                    DisclosureGroup("Earlier app activity · \(item.moments.count - 1)") {
+                        LazyVStack(alignment: .leading, spacing: 6) {
+                            ForEach(item.moments.dropFirst(), id: \.self) { earlier in
+                                Divider()
+                                activity(earlier)
+                            }
+                        }
+                    }
+                }
+            }
             if let timing = item.routine {
                 Text(timing.description).font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
             }
@@ -143,13 +158,10 @@ struct AppsView: View {
                     Text("· \(item.occurrences.count) " + (item.occurrences.count == 1 ? "incident" : "incidents"))
                 }
                 occurrence(newest)
-            } else if let last = item.latest {
-                HStack {
-                    Text("Last seen \(stamp(last))").monospacedDigit()
-                    Spacer()
-                    Button("Show on chart") { inspect(last) }.controlSize(.small)
+                if item.moments.isEmpty {
+                    AppReadings(rows: report.rows, time: newest.id.time)
                 }
-            } else if item.comparisons.isEmpty {
+            } else if item.moments.isEmpty && item.comparisons.isEmpty {
                 Text("No recent starts in this history.").foregroundStyle(.secondary)
             }
             ForEach(Array(item.comparisons.enumerated()), id: \.offset) { _, comparison in
@@ -206,6 +218,19 @@ struct AppsView: View {
         time.formatted(.dateTime.day().month(.abbreviated).hour().minute().second())
     }
 
+    private func activity(_ moment: AppMoment) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(moment.title).fontWeight(.medium)
+                Text(stamp(moment.time)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Spacer()
+                FlagTimeButton(flags: flags, moment: moment.time)
+                Button("Inspect 15s") { inspect(moment.time) }.controlSize(.small)
+            }
+            AppReadings(rows: report.rows, time: moment.time)
+        }
+    }
+
     private func occurrence(_ event: AppLead.Occurrence) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
@@ -213,10 +238,93 @@ struct AppsView: View {
                 Text(stamp(event.id.time)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 Spacer()
                 FlagTimeButton(flags: flags, moment: event.id.time)
-                Button("Show on chart") { inspect(event.id.time) }.controlSize(.small)
+                Button("Inspect 15s") { inspect(event.id.time) }.controlSize(.small)
             }
             Text(event.detail + (event.hasResults ? " · Wi-Fi results updated nearby" : ""))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+private struct AppReadings: View {
+    let rows: [Sample]
+    let time: Date
+
+    var body: some View {
+        let data = AppMeasurements(rows, at: time)
+        VStack(alignment: .leading, spacing: 5) {
+            if let limitation = data.limitation {
+                Label(limitation, systemImage: "info.circle").foregroundStyle(.secondary)
+            }
+            DisclosureGroup {
+                Grid(alignment: .trailing, horizontalSpacing: 16, verticalSpacing: 4) {
+                    GridRow {
+                        Text("Readings").gridColumnAlignment(.leading)
+                        Text("7.5s before")
+                        Text("7.5s after")
+                    }.fontWeight(.semibold)
+                    metric("Noise", .noise, data)
+                    metric("Clarity (SNR)", .clarity, data)
+                    metric("Signal", .signal, data)
+                    GridRow {
+                        Text("Peak reply")
+                        Text(reply(data.before))
+                        Text(reply(data.after))
+                    }
+                    GridRow {
+                        Text("Timeouts / checks")
+                        Text(timeouts(data.before))
+                        Text(timeouts(data.after))
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
+                Text("Typical values need two readings per side. Counts are in parentheses. More negative noise is quieter. Higher clarity is better. Only successful replies have a delay.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } label: {
+                if data.limitation != nil {
+                    Text("Available readings · compare with care")
+                } else {
+                    HStack(spacing: 12) {
+                        Label(pair(.noise, data), systemImage: TraceKind.noise.symbol)
+                            .foregroundStyle(TraceInk.radio)
+                        Label(pair(.clarity, data), systemImage: TraceKind.clarity.symbol)
+                            .foregroundStyle(.indigo)
+                    }.fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .font(.caption.monospacedDigit())
+    }
+
+    private func metric(_ title: String, _ kind: AppMeasurements.Metric, _ data: AppMeasurements) -> some View {
+        GridRow {
+            Text(title)
+            Text(value(kind, data.before))
+            Text(value(kind, data.after))
+        }
+    }
+
+    private func number(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...1)))
+    }
+
+    private func pair(_ kind: AppMeasurements.Metric, _ data: AppMeasurements) -> String {
+        guard let first = data.before.measurement(kind).median, let second = data.after.measurement(kind).median
+        else { return kind.rawValue + " · limited data" }
+        return "\(kind.rawValue) \(number(first)) → \(number(second)) \(kind.unit)"
+    }
+
+    private func value(_ kind: AppMeasurements.Metric, _ side: AppMeasurements.Side) -> String {
+        let reading = side.measurement(kind)
+        let text = reading.median.map { number($0) + " " + kind.unit } ?? "—"
+        return "\(text) (\(reading.count))"
+    }
+
+    private func reply(_ side: AppMeasurements.Side) -> String {
+        side.peak.map { Sample.ms($0) + " ms" } ?? "—"
+    }
+
+    private func timeouts(_ side: AppMeasurements.Side) -> String {
+        let summary = side.readings.summary
+        return summary.attempts > 0 ? "\(summary.timeoutCount) / \(summary.attempts)" : "—"
     }
 }

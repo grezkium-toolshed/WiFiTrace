@@ -5,17 +5,32 @@ import IOKit.ps
 struct ActivityEvent: Codable, Equatable, Sendable {
     enum Kind: String, Codable, Sendable {
         case launch, exit, usbConnected, usbDisconnected, power, mount, unmount
+        case bluetoothConnected, bluetoothDisconnected, audioConnected, audioDisconnected, audioInput, audioOutput
         case screen, channel, marker, scanResults, scanRequest, handoff
     }
     let time: Date
     let kind: Kind
     let name: String
+    var isPeripheral: Bool {
+        switch kind {
+        case .usbConnected, .usbDisconnected, .bluetoothConnected, .bluetoothDisconnected,
+             .audioConnected, .audioDisconnected, .audioInput, .audioOutput,
+             .mount, .unmount, .power, .screen: true
+        default: false
+        }
+    }
     var description: String {
         switch kind {
         case .launch: "\(name) opened"
         case .exit: "\(name) quit"
         case .usbConnected: "USB connected · \(name)"
         case .usbDisconnected: "USB disconnected · \(name)"
+        case .bluetoothConnected: "Bluetooth input appeared · \(name)"
+        case .bluetoothDisconnected: "Bluetooth input disappeared · \(name)"
+        case .audioConnected: "Audio available · \(name)"
+        case .audioDisconnected: "Audio unavailable · \(name)"
+        case .audioInput: "Default audio input · \(name)"
+        case .audioOutput: "Default audio output · \(name)"
         case .power: "Power · \(name)"
         case .mount: "Volume mounted"
         case .unmount: "Volume unmounted"
@@ -31,6 +46,10 @@ struct ActivityEvent: Codable, Equatable, Sendable {
         case .launch: "app.badge"
         case .exit: "xmark.app"
         case .usbConnected, .usbDisconnected: "cable.connector"
+        case .bluetoothConnected, .bluetoothDisconnected: "keyboard"
+        case .audioConnected, .audioDisconnected: "hifispeaker"
+        case .audioInput: "mic"
+        case .audioOutput: "speaker.wave.2"
         case .power: "bolt"
         case .mount, .unmount: "externaldrive"
         case .screen: "display"
@@ -91,7 +110,7 @@ final class ActivityObserver: NSObject {
         pending.append(.init(time: Date(), kind: opened ? .launch : .exit, name: ActivityEvent.label(displayName)))
     }
 
-    func capture(at time: Date, devices: [PeripheralChange], workload: Workload?) -> Activity {
+    func capture(at time: Date, devices: [ActivityEvent], workload: Workload?) -> Activity {
         var events = pending.filter { $0.time <= time && time.timeIntervalSince($0.time) < 6 }
         pending.removeAll { $0.time <= time }
         if let source = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
@@ -100,9 +119,7 @@ final class ActivityObserver: NSObject {
             if let power, power != name { events.append(.init(time: time, kind: .power, name: name)) }
             power = name
         }
-        for device in devices.prefix(48) {
-            events.append(.init(time: time, kind: device.connected ? .usbConnected : .usbDisconnected, name: device.name))
-        }
+        events.append(contentsOf: devices.prefix(48))
         return Activity(events: events, workload: workload, power: power)
     }
 }

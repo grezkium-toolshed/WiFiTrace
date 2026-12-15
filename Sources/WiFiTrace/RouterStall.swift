@@ -21,8 +21,7 @@ struct RouterStall: Sendable {
             var k = i + 1
             while k < rows.count, rows[k].time.timeIntervalSince(rows[j].time) < 5.5 {
                 // A fast reply can separate two slow measurements on one link.
-                guard rows[k].usableProbe, rows[k].radio.channel == row.radio.channel,
-                      rows[k].radio.band == row.radio.band else { break }
+                guard rows[k].continuesProbes(after: rows[k - 1]) else { break }
                 if rows[k].slowProbe {
                     j = k
                     count += 1
@@ -46,6 +45,14 @@ struct RouterStall: Sendable {
 extension Sample {
     var usableProbe: Bool { radio.state == .connected && (probe == .reply || probe == .timeout) }
     var slowProbe: Bool { probe == .timeout || (latency ?? 0) >= 200 }
+    var elevatedReply: Bool { usableProbe && probe == .reply && (latency ?? 0) >= 100 }
+
+    func continuesProbes(after previous: Sample) -> Bool {
+        let gap = time.timeIntervalSince(previous.time)
+        return previous.usableProbe && usableProbe && gap > 0 && gap < 5.5 &&
+            previous.radio.band == radio.band && previous.radio.channel == radio.channel &&
+            activity?.evidence?.handoffs?.isEmpty != false
+    }
 }
 
 extension Array {

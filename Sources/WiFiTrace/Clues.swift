@@ -17,6 +17,7 @@ struct Clues: View {
     @State private var filter = 0
     @State private var query = ""
     @State private var showStarts = false
+    @State private var devicesOnly = false
     @State private var refreshing = false
     @State private var how = false
 
@@ -56,11 +57,11 @@ struct Clues: View {
                 }
                 switch pane {
                 case .apps:
-                    AppsView(monitor: monitor, report: report) { date in inspect(date); dismiss() }
+                    AppsView(monitor: monitor, report: report, inspect: inspect)
                 case .timings:
                     PatternView(monitor: monitor, report: report.pattern, updates: report.updateSchedule,
                                 incidents: report.incidents, apps: report.apps,
-                                live: autoUpdate && monitor.probeEnabled) { date in inspect(date); dismiss() }
+                                live: autoUpdate && monitor.probeEnabled, inspect: inspect)
                 case .activity: activity(report)
                 case .incidents: incidents(report)
                 }
@@ -217,18 +218,26 @@ struct Clues: View {
             HStack {
                 TextField(showStarts ? "Filter by process or parent" : "Filter by app, device or change", text: $query)
                     .textFieldStyle(.roundedBorder)
-                if !report.processStarts.isEmpty {
-                    Toggle("Process starts only", isOn: $showStarts)
-                }
+                Picker("Activity type", selection: Binding(get: { devicesOnly ? 2 : showStarts ? 1 : 0 }, set: {
+                    showStarts = $0 == 1
+                    devicesOnly = $0 == 2
+                })) {
+                    Text("Events").tag(0)
+                    Text("Devices").tag(2)
+                    Text("Starts").tag(1)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 212)
             }
             if !report.hasActivity {
-                Text("This history has no private app or USB events. Display changes, Wi-Fi changes and markers are still available.")
+                Text("App and device activity was unavailable. Display and Wi-Fi changes and markers are still visible.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if devicesOnly {
+                Text("Display, USB, Bluetooth input, audio route, volume and power changes. One dock can generate several events.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if showStarts && !report.processStarts.isEmpty {
+            if showStarts {
                 processList(report.processStarts)
             } else {
-                changes(report.events)
+                changes(devicesOnly ? report.events.filter(\.isPeripheral) : report.events)
             }
         }
     }
@@ -281,7 +290,7 @@ struct Clues: View {
     }
 
     private func jump(_ date: Date) -> some View {
-        Button("Show on chart") { inspect(date); dismiss() }.controlSize(.small)
+        Button("Inspect 15s") { inspect(date) }.controlSize(.small)
     }
 
     private var help: some View {

@@ -27,6 +27,13 @@ struct Radio: Codable, Equatable, Sendable {
     static func decibels(_ value: Int) -> Int? {
         (-127 ..< 0).contains(value) ? value : nil
     }
+
+    var validSignal: Int? { state == .connected ? signal.flatMap(Self.decibels) : nil }
+    var validNoise: Int? { state == .connected ? noise.flatMap(Self.decibels) : nil }
+    var clarity: Int? {
+        guard let validSignal, let validNoise else { return nil }
+        return validSignal - validNoise
+    }
 }
 
 struct Displays: Codable, Equatable, Sendable {
@@ -77,6 +84,20 @@ struct Sample: Codable, Equatable, Sendable, Identifiable {
     var marked = false
     // Older history and shareable CSV recordings have no private activity data.
     var activity: Activity?
+    // When named activity is off, keep only the two interface counters.
+    // They never imply coverage of process or device activity.
+    struct Traffic: Codable, Equatable, Sendable {
+        let received: Double
+        let sent: Double
+        init?(_ load: Workload?) {
+            guard let received = load?.receivedPerSecond, let sent = load?.sentPerSecond else { return nil }
+            self.received = received
+            self.sent = sent
+        }
+    }
+    var traffic: Traffic?
+    var receivedPerSecond: Double? { traffic?.received ?? activity?.workload?.receivedPerSecond }
+    var sentPerSecond: Double? { traffic?.sent ?? activity?.workload?.sentPerSecond }
     var id: Date { time }
 
     init(time: Date, radio: Radio, displays: Displays?, gateway: GatewayReading) {

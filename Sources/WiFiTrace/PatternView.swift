@@ -201,7 +201,7 @@ struct PatternView: View {
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             Spacer()
             if monitor.reviewName == nil { FlagTimeButton(flags: monitor.flags, moment: time) }
-            Button("Show on chart") { inspect(time) }.controlSize(.small)
+            Button("Inspect 15s") { inspect(time) }.controlSize(.small)
         }
     }
 

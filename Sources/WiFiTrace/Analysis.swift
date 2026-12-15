@@ -53,6 +53,7 @@ struct Analysis: Sendable {
         }
     }
 
+    let rows: [Sample]
     let incidents: [Incident]
     let events: [ActivityEvent]
     let processStarts: [ProcessEvent]
@@ -65,6 +66,7 @@ struct Analysis: Sendable {
     let hasActivity: Bool
 
     init(_ rows: [Sample], lookBack: Int = 20) {
+        self.rows = rows
         let window = TimeInterval(lookBack)
         first = rows.first?.time
         last = rows.last?.time
@@ -228,9 +230,9 @@ struct Analysis: Sendable {
             let names = other.sorted { $0.value > $1.value }.prefix(2).map { "\(ActivityEvent.label($0.key)) \(Int($0.value.rounded()))%" }
             if !names.isEmpty { details.append("Also active  " + names.joined(separator: " · ")) }
         }
-        for (direction, key) in [("Download", \Workload.receivedPerSecond), ("Upload", \Workload.sentPerSecond)] {
-            guard let peak = recent.compactMap({ $0[keyPath: key] }).max() else { continue }
-            let rates = prior.compactMap { $0[keyPath: key] }.sorted()
+        for (direction, key) in [("Download", \Sample.receivedPerSecond), ("Upload", \Sample.sentPerSecond)] {
+            guard let peak = rows[at...end].compactMap({ $0[keyPath: key] }).max() else { continue }
+            let rates = rows[start..<at].compactMap { $0[keyPath: key] }.sorted()
             let typical = rates.count >= 4 ? rates[rates.count / 2] : nil
             let jump = typical.map { peak >= 1_000_000 && peak >= 4 * $0 } ?? false
             let before = typical.map { " · earlier median " + Workload.rate($0) } ?? ""

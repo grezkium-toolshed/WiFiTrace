@@ -47,7 +47,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self else { return }
             panel.performClose(nil)
             showWindow()
-            if let pane { monitor.investigation = pane } else { monitor.show(module) }
+            monitor.openFromPanel(module, pane: pane)
         })
         monitor.showPanel = { [weak self] in self?.togglePanel() }
         let nc = NSWorkspace.shared.notificationCenter
@@ -139,6 +139,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func updateStatus() {
         guard let button = statusItem?.button else { return }
         let row = monitor.latest
+        let check = ConnectionCheck(monitor.recentSamples(60))
         let noise = row?.radio.noise
         let idle = monitor.paused || monitor.sleeping
         let timedOut = row?.probe == .timeout && monitor.probeEnabled
@@ -147,16 +148,18 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let delay = timedOut ? "!" : row?.latency.map { "\(Int($0.rounded())) ms" } ?? "—"
         var title = ""
         switch monitor.menuMetric {
+        case .status:
+            title = check.short
+            icon = check.tone == .problem || check.tone == .caution ? "wifi.exclamationmark" : "wifi"
         case .noise: title = level
         case .delay: title = delay; icon = "timer"
         case .pair: title = level + " · " + delay
         case .graph: break
         case .traffic:
-            let load = monitor.recordActivity ? row?.activity?.workload : nil
-            title = "↓" + Workload.rate(load?.receivedPerSecond) + " ↑" + Workload.rate(load?.sentPerSecond)
+            title = "↓" + Workload.rate(row?.receivedPerSecond) + " ↑" + Workload.rate(row?.sentPerSecond)
         case .icon: break
         }
-        if timedOut { icon = "hourglass" }
+        if timedOut && monitor.menuMetric != .status { icon = "hourglass" }
         if let row, row.radio.state != .connected { icon = "wifi.slash" }
         if idle { title = ""; icon = "pause.circle" }
         button.title = title.isEmpty ? "" : " " + title
@@ -171,7 +174,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         button.image?.isTemplate = true
         let info = noise.map { "\($0) dBm noise" } ?? row?.radio.connectionLabel ?? "Starting"
-        let status = monitor.paused ? "Sampling paused" : info + " · Router " + (row?.delayDescription ?? "—")
+        let status = idle ? "Sampling paused" : check.title + "\n" + info + " · Router " + (row?.delayDescription ?? "—")
         var hint = ""
         if let rhythm = monitor.pattern?.rhythm, let next = rhythm.next, rhythm.supported {
             hint = "\nRepeats about every \(rhythm.interval) · Check around \(next.formatted(.dateTime.hour().minute().second())). Open Timings for evidence."

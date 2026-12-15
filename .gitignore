@@ -18,6 +18,7 @@ AGENTS.override.md
 *.xcresult/
 *.zip
 *.dmg
+*.dmg.sha256
 *.app/
 *.p12
 *.mobileprovision

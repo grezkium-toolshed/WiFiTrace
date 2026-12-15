@@ -23,12 +23,12 @@ struct Summary: Sendable {
 
     init(_ samples: [Sample]) {
         count = samples.count
-        let noise = samples.compactMap { $0.radio.noise.map(Double.init) }.sorted()
-        let replies = samples.compactMap(\.latency).sorted()
+        let noise = samples.compactMap { $0.radio.validNoise.map(Double.init) }.sorted()
+        let replies = samples.compactMap { $0.usableProbe ? $0.latency : nil }.sorted()
         noiseCount = noise.count
         medianNoise = Self.percentile(noise, fraction: 0.5)
         p95 = Self.percentile(replies, fraction: 0.95)
-        timeoutCount = samples.reduce(0) { $0 + ($1.probe == .timeout ? 1 : 0) }
+        timeoutCount = samples.reduce(0) { $0 + ($1.usableProbe && $1.probe == .timeout ? 1 : 0) }
         attempts = replies.count + timeoutCount
     }
 
@@ -52,6 +52,13 @@ struct Timeline: Sendable {
             !isTimeout && symbol != "display" && symbol != "wifi" && symbol != "flag.fill"
         }
     }
+    // Chart bounds and paths belong to a single immutable set of samples.
+    // Moving the cursor should never rescan a full day's data.
+    let revision = UUID()
+    private let bounds: [TraceKind: (low: Double, high: Double)]
+    func scale(_ kind: TraceKind) -> (low: Double, high: Double) {
+        bounds[kind] ?? kind.range(rows)
+    }
     let rows: [Sample]
     let start: Date
     let end: Date
@@ -61,8 +68,10 @@ struct Timeline: Sendable {
     let timeoutCount: Int
     var duration: TimeInterval { end.timeIntervalSince(start) }
 
-    init(_ rows: [Sample] = [], end: Date = Date(), span: TimeInterval = 300, fixedRange: Bool = false) {
+    init(_ rows: [Sample] = [], end: Date = Date(), span: TimeInterval = 300, fixedRange: Bool = false,
+         inspection: [MomentEvidence.Event]? = nil) {
         self.rows = rows
+        bounds = Dictionary(uniqueKeysWithValues: TraceKind.allCases.map { ($0, $0.range(rows)) })
         self.end = end
         let oldest = rows.first?.time ?? end
         start = fixedRange ? end.addingTimeInterval(-span) :
@@ -85,11 +94,11 @@ struct Timeline: Sendable {
             if observations.contains(where: { $0.kind == .screen }) { symbol = "display" }
             // Make a burst selectable even on a day-long trace. Each missing
             // reply still has its own triangle and is counted separately.
-            if sample.probe == .timeout && index >= timeoutEnd {
+            if sample.usableProbe && sample.probe == .timeout && index >= timeoutEnd {
                 timeoutEnd = index + 1
                 while timeoutEnd < rows.count,
                       rows[timeoutEnd].probe == .timeout,
-                      rows[timeoutEnd].time.timeIntervalSince(rows[timeoutEnd - 1].time) < 5.5 {
+                      rows[timeoutEnd].continuesProbes(after: rows[timeoutEnd - 1]) {
                     timeoutEnd += 1
                 }
                 let count = timeoutEnd - index
@@ -106,7 +115,16 @@ struct Timeline: Sendable {
         external = Summary(withDisplay)
         builtIn = Summary(withoutDisplay)
         timeoutCount = timeouts
-        events = changes.reversed()
+        if let inspection {
+            // In the detailed window, use exact event times even for process
+            // starts or log events collected on a later sampling tick.
+            events = inspection.reversed().compactMap { event in
+                guard event.symbol != "clock", event.symbol != "waveform" else { return nil }
+                return Event(time: event.time, text: event.title, symbol: event.symbol)
+            }
+        } else {
+            events = changes.reversed()
+        }
     }
 
     func nearest(to date: Date) -> Sample? {
@@ -119,5 +137,31 @@ struct Timeline: Sendable {
         let left = rows[max(0, a - 1)], right = rows[min(rows.count - 1, a)]
         let result = abs(left.time.timeIntervalSince(date)) <= abs(right.time.timeIntervalSince(date)) ? left : right
         return abs(result.time.timeIntervalSince(date)) < 3.5 ? result : nil
+    }
+
+    /// A single graph column on a day-long trace can contain a minute or
+    /// more of samples. Match the clicked height within that column, so the
+    /// reading that drew the spike stays reachable at any zoom.
+    func inspectTime(near date: Date, secondsPerPoint: Double,
+                     heightFraction: Double, kind: TraceKind) -> Date {
+        guard secondsPerPoint >= 2 else { return nearest(to: date)?.time ?? date }
+        let tolerance = secondsPerPoint * 1.25
+        let first = rows.lowerBound(date.addingTimeInterval(-tolerance), by: \.time)
+        let (low, high) = scale(kind)
+        var best = date
+        var distance = Double.infinity
+        for sample in rows[first...] {
+            let offset = sample.time.timeIntervalSince(date)
+            if offset > tolerance { break }
+            let fraction: Double
+            if kind == .router && sample.usableProbe && sample.probe == .timeout {
+                fraction = 1
+            } else if let value = kind.value(sample) {
+                fraction = (value - low) / (high - low)
+            } else { continue }
+            let score = abs(heightFraction - fraction) + abs(offset / secondsPerPoint) * 0.02
+            if score < distance { best = sample.time; distance = score }
+        }
+        return best
     }
 }

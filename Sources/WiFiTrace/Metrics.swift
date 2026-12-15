@@ -1,19 +1,21 @@
 import SwiftUI
 
 enum LiveModule: String, CaseIterable, Identifiable {
-    case overview = "Overview", radio = "Wi-Fi", traffic = "Traffic"
+    case overview = "Overview", radio = "Wi-Fi", traffic = "Traffic", all = "All graphs"
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .overview: "waveform.path.ecg"
         case .radio: "wifi"
         case .traffic: "arrow.up.arrow.down"
+        case .all: "chart.xyaxis.line"
         }
     }
 }
 
 enum MenuMetric: String, CaseIterable, Identifiable {
     case noise = "Wi-Fi noise"
+    case status = "Connection status"
     case delay = "Router delay"
     case pair = "Noise and delay"
     case graph = "Router history"
@@ -23,16 +25,18 @@ enum MenuMetric: String, CaseIterable, Identifiable {
 }
 
 enum TraceKind: CaseIterable {
-    case noise, router, signal, transmit, download, upload
+    case noise, router, signal, clarity, transmit, download, upload, topCPU
 
     var title: String {
         switch self {
         case .noise: "Wi-Fi noise"
         case .router: "Router delay"
         case .signal: "Signal strength"
-        case .transmit: "Transmit rate"
+        case .clarity: "Signal clarity"
+        case .transmit: "Wi-Fi link rate"
         case .download: "Download"
         case .upload: "Upload"
+        case .topCPU: "Top process CPU"
         }
     }
 
@@ -41,9 +45,11 @@ enum TraceKind: CaseIterable {
         case .noise: "waveform"
         case .router: "point.3.connected.trianglepath.dotted"
         case .signal: "wifi"
+        case .clarity: "waveform.path"
         case .transmit: "antenna.radiowaves.left.and.right"
         case .download: "arrow.down.circle.fill"
         case .upload: "arrow.up.circle.fill"
+        case .topCPU: "cpu"
         }
     }
 
@@ -53,20 +59,24 @@ enum TraceKind: CaseIterable {
         case .router, .download: TraceInk.delay
         case .transmit: .purple
         case .signal: .indigo
+        case .clarity: TraceInk.radio
+        case .topCPU: .orange
         }
     }
 
-    var radioLevel: Bool { self == .noise || self == .signal }
+    var radioLevel: Bool { self == .noise || self == .signal || self == .clarity }
     var traffic: Bool { self == .download || self == .upload }
 
     func value(_ sample: Sample) -> Double? {
         switch self {
-        case .noise: sample.radio.noise.map(Double.init)
-        case .router: sample.latency
-        case .signal: sample.radio.signal.map(Double.init)
+        case .noise: sample.radio.validNoise.map(Double.init)
+        case .router: sample.usableProbe ? sample.latency : nil
+        case .signal: sample.radio.validSignal.map(Double.init)
+        case .clarity: sample.radio.clarity.map(Double.init)
         case .transmit: sample.radio.txMbps
-        case .download: sample.activity?.workload?.receivedPerSecond
-        case .upload: sample.activity?.workload?.sentPerSecond
+        case .download: sample.receivedPerSecond
+        case .upload: sample.sentPerSecond
+        case .topCPU: sample.activity?.workload?.cpuPercent
         }
     }
 
@@ -74,10 +84,12 @@ enum TraceKind: CaseIterable {
         let v = sample.flatMap(value)
         switch self {
         case .signal, .noise: return (v.map { String(Int($0)) } ?? "—", "dBm")
+        case .clarity: return (v.map { String(Int($0)) } ?? "—", "dB")
         case .router:
             if let sample, sample.probe != .reply { return (sample.delayDescription, "") }
             return (v.map(Sample.ms) ?? "—", "ms")
         case .transmit: return (v.map { String(Int($0.rounded())) } ?? "—", "Mbps")
+        case .topCPU: return (v.map { String(Int($0.rounded())) } ?? "—", "%")
         case .download, .upload:
             let label = Workload.rate(v).split(separator: " ", maxSplits: 1)
             return (label.first.map(String.init) ?? "—", label.count == 2 ? String(label[1]) : "")
@@ -87,6 +99,9 @@ enum TraceKind: CaseIterable {
     func range(_ rows: [Sample]) -> (low: Double, high: Double) {
         let values = rows.compactMap(value)
         let peak = values.max() ?? 0
+        if self == .clarity {
+            return (min(0, floor((values.min() ?? 0) / 10) * 10), max(50, ceil(peak / 10) * 10))
+        }
         if radioLevel {
             let low = min(-100, floor((values.min() ?? -100) / 10) * 10)
             let high = max(self == .signal ? -30.0 : -60.0, ceil((values.max() ?? -60) / 10) * 10)
@@ -95,6 +110,7 @@ enum TraceKind: CaseIterable {
         if self == .router {
             return (0, peak <= 50 ? 50 : peak <= 100 ? 100 : peak <= 250 ? 250 : peak <= 500 ? 500 : 1200)
         }
+        if self == .topCPU { return (0, max(100, ceil(peak / 100) * 100)) }
         let base = pow(10.0, floor(log10(max(peak, traffic ? 1000 : 10))))
         let steps = [1.0, 2, 4, 6, 8, 10]
         let top = steps.first { $0 * base >= peak } ?? 10
@@ -111,10 +127,12 @@ enum TraceKind: CaseIterable {
     var unavailable: String {
         switch self {
         case .signal: "Signal strength unavailable from macOS"
+        case .clarity: "Clarity needs signal and noise at the same time"
         case .noise: "No noise readings from macOS"
         case .router: "No active Wi-Fi gateway"
         case .transmit: "No link rate reported"
         case .download, .upload: "No Wi-Fi traffic measurements"
+        case .topCPU: "No process readings"
         }
     }
 }

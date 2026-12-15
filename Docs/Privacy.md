@@ -1,0 +1,39 @@
+# Privacy and data controls
+
+WiFiTrace runs locally. The dashboard’s **…** menu and the gear in Quick View control sampling. Closing the dashboard leaves the recorder running. Pause it from the menu bar or quit to stop collection.
+
+## What is measured
+
+| Source | New installs | What enters local history |
+| --- | --- | --- |
+| Wi-Fi and displays | On | Time, connection state, reported signal and noise, band, channel, channel width, transmit link rate, active display count and modes, and manual markers |
+| Measure router delay | On | Reply time, timeout, disabled or unavailable. Checks target the current Wi-Fi gateway only. |
+| Measure Wi-Fi traffic | On | Total receive and send rates in bytes per second across the Wi-Fi interface |
+| App, process and device activity | Off | App opens and exits, observed process starts and parents, up to three busy process names and CPU readings, peripheral changes, power source, Wi-Fi result updates and association changes |
+| Check Wi-Fi request log after stalls | Off at each launch | Readable system-wide scan requester labels and event times. Requires activity and router checks. |
+
+Upgrading preserves explicit choices. An active older recording with activity data retains its previous default. A previous activity opt-out also starts traffic measurement off when migrating from a version that grouped these features.
+
+Process sampling considers the current login and root-owned services. A short job can fall between samples. A parent can be unavailable or have a shortened label. The optional scan log uses existing permissions and may be redacted. A Wi-Fi result update alone cannot identify who requested a scan.
+
+## Peripherals and limitations
+
+- USB changes use a shortened product label. One hub can produce multiple entries. Mounted and unmounted volumes are recorded without volume names. A mounted disk image can also produce a volume event.
+- macOS can expose a Bluetooth mouse, keyboard, controller or trackpad through the [HID registry](https://developer.apple.com/documentation/hiddriverkit/match-criteria). WiFiTrace records a generic category when it appears or disappears. It does not scan for nearby devices or record any input.
+- Audio changes use transport categories such as HDMI, USB or Bluetooth and changes of the system default input or output. The sampler reads no audio. Two devices of the same type can look identical. An app can use a route different from the system default.
+- Display modes can change without unplugging a cable. A physical cable swap can leave all reported modes unchanged. Use **Mark** for a test the Mac cannot see. Brief changes, unavailable device lists and sampling gaps limit coverage.
+
+The recorder does not store raw system logs, command lines, Wi-Fi names, IP or MAC addresses, USB serial number fields, display identifiers, screen contents or meeting details. Process and device identifiers needed for matching stay in memory. Treat process and product labels as private.
+
+## Retention and sharing
+
+History lives at `~/Library/Application Support/WiFiTrace/history.sqlite`. It is pruned at startup and while sampling. Pausing, quitting and sleep can leave gaps and delay pruning. Turning off a sensor stops new collection. Existing entries remain until pruned or cleared.
+
+Time flags expire with history. App flags and nicknames are local preferences until removed. **Clear history…** also clears investigation flags and nicknames. It leaves files you exported elsewhere untouched.
+
+- **Connection summary** previews times, measurements and findings without names or addresses.
+- **Export CSV…** includes the selected range with UTC times, radio measurements, display counts and modes, router checks and markers. It omits process, peripheral, CPU and traffic information, nicknames and investigation flags.
+- **Open CSV…** opens a WiFiTrace recording read-only. The dashboard displays local times. Live sampling continues separately unless paused.
+- **Copy summary** in **Timings** excludes names by default. Including them takes an explicit choice.
+
+Review all timestamps, labels and display details before sharing an export or screenshot. Use synthetic data for public issue reports.

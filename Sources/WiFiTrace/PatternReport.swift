@@ -156,7 +156,9 @@ struct PatternReport: Sendable {
                 for event in activity.events where from <= event.time && event.time <= center {
                     switch event.kind {
                     case .launch: labels.insert(Key(label: event.name, source: .app))
-                    case .usbConnected, .usbDisconnected, .power:
+                    case .usbConnected, .usbDisconnected, .power, .mount, .unmount,
+                         .audioConnected, .audioDisconnected, .audioInput, .audioOutput,
+                         .bluetoothConnected, .bluetoothDisconnected:
                         labels.insert(Key(label: event.description, source: .device))
                     default: break
                     }

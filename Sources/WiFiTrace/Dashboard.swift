@@ -6,17 +6,19 @@ struct Dashboard: View {
     @State private var selected: Date?
     @State private var showEvents = false
     @State private var showGuide = false
-    @State private var useSignal = false
+    @State private var radioTrace = TraceKind.noise
+    @State private var comparing = false
+    @State private var summaryText: String?
     private var firstTrace: TraceKind {
         switch monitor.module {
-        case .overview: .noise
-        case .radio: useSignal ? .signal : .noise
+        case .overview, .all: .noise
+        case .radio: radioTrace
         case .traffic: .download
         }
     }
     private var secondTrace: TraceKind {
         switch monitor.module {
-        case .overview: .router
+        case .overview, .all: .router
         case .radio: .transmit
         case .traffic: .upload
         }
@@ -37,12 +39,7 @@ struct Dashboard: View {
                     Divider()
                 }
                 if monitor.investigation != nil {
-                    Clues(monitor: monitor, sidebar: sidebar) { date in
-                        monitor.show(.overview)
-                        monitor.focus(date)
-                        selected = trace.nearest(to: date)?.time
-                        hovered = nil
-                    }
+                    Clues(monitor: monitor, sidebar: sidebar, inspect: inspect)
                 } else {
                     history(sidebar: sidebar)
                 }
@@ -51,6 +48,24 @@ struct Dashboard: View {
         .onChange(of: monitor.span) { clearIfOutside() }
         .onChange(of: monitor.inspectingUntil) { clearIfOutside() }
         .onChange(of: monitor.reviewName) { clearCursor() }
+        .onChange(of: monitor.inspection?.id) { _, time in
+            if let time, monitor.investigation == nil {
+                selected = time
+                hovered = nil
+            }
+        }
+        .sheet(item: $monitor.inspection) { target in
+            MomentInspector(monitor: monitor, time: target.id) { date in
+                if monitor.investigation != nil { monitor.show(.overview) }
+                monitor.focus(date)
+                selected = date
+                hovered = nil
+            }
+        }
+        .sheet(isPresented: $comparing) { ComparisonView(monitor: monitor) }
+        .sheet(isPresented: Binding(get: { summaryText != nil }, set: { if !$0 { summaryText = nil } })) {
+            if let summaryText { CheckSummaryView(text: summaryText) }
+        }
         .onChange(of: trace.start) {
             if let selected, selected < trace.start || selected > trace.end { clearCursor() }
         }
@@ -78,46 +93,10 @@ struct Dashboard: View {
             }
             selectionBar
                 .padding(.bottom, 12)
-            VStack(spacing: 0) {
-                sectionHeader(kind: firstTrace)
-                plot(firstTrace)
-                HStack(spacing: 6) {
-                    if firstTrace == .noise {
-                        Capsule().fill(.purple.opacity(0.7)).frame(width: 14, height: 3)
-                        Text("External display active")
-                    } else {
-                        Text(firstTrace == .signal ? "Received signal strength" : "All apps · bytes per second")
-                    }
-                    Spacer()
-                    if trace.events.contains(where: \.isActivity) {
-                        Circle().fill(TraceInk.delay).frame(width: 6, height: 6)
-                        Text("Activity")
-                        Spacer()
-                    }
-                    if firstTrace == .noise {
-                        Image(systemName: "minus").foregroundStyle(TraceInk.warning)
-                        Text("Guide \(monitor.level) dBm")
-                    }
-                }
-                .font(.caption).foregroundStyle(.secondary)
-                .padding(.leading, 38).padding(.trailing, 9).padding(.top, 6)
-                Divider().padding(.vertical, 12)
-                sectionHeader(kind: secondTrace)
-                plot(secondTrace)
-                TimeScale(timeline: trace).padding(.top, 3)
-            }
-            .padding(.horizontal, 16).padding(.vertical, 14)
-            .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.primary.opacity(0.09), lineWidth: 0.8))
-            linkStrip.padding(.top, 11)
-            if monitor.module != .traffic && monitor.reviewName == nil && (monitor.recordActivity || displayed?.activity != nil) {
-                workloadStrip.padding(.top, 6)
-            }
-            Spacer().frame(height: 11)
-            switch monitor.module {
-            case .overview: comparison
-            case .radio: radioDetails
-            case .traffic: processDetails
+            if monitor.module == .all {
+                allGraphs
+            } else {
+                pairedGraphs
             }
             footer.padding(.top, 13)
         }
@@ -130,6 +109,104 @@ struct Dashboard: View {
             return true
         }
         .onExitCommand { clearCursor() }
+    }
+
+    @ViewBuilder private var pairedGraphs: some View {
+        VStack(spacing: 0) {
+            sectionHeader(kind: firstTrace)
+            plot(firstTrace)
+            HStack(spacing: 6) {
+                if firstTrace == .noise {
+                    Capsule().fill(.purple.opacity(0.7)).frame(width: 14, height: 3)
+                    Text("External display active")
+                } else if firstTrace == .clarity {
+                    Text("Signal above noise · Higher is better")
+                } else {
+                    Text(firstTrace == .signal ? "Closer to zero is stronger" : "All apps · bytes per second")
+                }
+                Spacer()
+                if trace.events.contains(where: \.isActivity) {
+                    Circle().fill(TraceInk.delay).frame(width: 6, height: 6)
+                    Text("Activity")
+                    Spacer()
+                }
+                if firstTrace == .noise {
+                    Image(systemName: "minus").foregroundStyle(TraceInk.warning)
+                    Text("Guide \(monitor.level) dBm")
+                } else if firstTrace == .clarity {
+                    Image(systemName: "minus").foregroundStyle(TraceInk.warning)
+                    Text("Call guide 25 dB")
+                }
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            .padding(.leading, 38).padding(.trailing, 9).padding(.top, 6)
+            Divider().padding(.vertical, 12)
+            sectionHeader(kind: secondTrace)
+            plot(secondTrace)
+            TimeScale(timeline: trace).padding(.top, 3)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.primary.opacity(0.09), lineWidth: 0.8))
+        linkStrip.padding(.top, 11)
+        if monitor.module != .traffic && monitor.reviewName == nil && (monitor.recordActivity || displayed?.activity != nil) {
+            workloadStrip.padding(.top, 6)
+        }
+        Spacer().frame(height: 11)
+        switch monitor.module {
+        case .overview, .all: comparison
+        case .radio: radioDetails
+        case .traffic: processDetails
+        }
+    }
+
+    @ViewBuilder private var allGraphs: some View {
+        let local = monitor.reviewName == nil
+        let cpu = local && (monitor.recordActivity || trace.rows.contains { $0.activity?.workload?.cpuPercent != nil })
+        AlignedGraphs(trace: trace, level: monitor.level, cursor: cursor, hover: { hovered = $0 },
+                      select: inspect, expand: expandGraph, includeTraffic: local,
+                      includeCPU: cpu, trafficOff: !monitor.trafficEnabled, actions: graphActions)
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.09), lineWidth: 0.8))
+        linkStrip.padding(.top, 9)
+        if !local {
+            Text("CSV files omit network traffic and process activity.")
+                .font(.caption).foregroundStyle(.secondary).padding(.top, 5)
+        } else if cpu {
+            workloadStrip.padding(.top, 5)
+        } else {
+            HStack {
+                Text("Click a graph for 15 seconds of detail.")
+                Spacer()
+                Toggle("Record app and device activity", isOn: $monitor.recordActivity)
+                    .help("Add process names, CPU and device events to local history.")
+            }.font(.caption).foregroundStyle(.secondary).padding(.top, 5)
+        }
+    }
+
+    private func expandGraph(_ kind: TraceKind) {
+        switch kind {
+        case .noise, .router: monitor.show(.overview)
+        case .signal, .clarity:
+            radioTrace = kind
+            monitor.show(.radio)
+        case .transmit: monitor.show(.radio)
+        case .download, .upload, .topCPU: monitor.show(.traffic)
+        }
+    }
+
+    private func inspect(_ moment: Date) {
+        guard monitor.ready, !monitor.loadingRecording, !monitor.clearing else { return }
+        monitor.inspection = .init(id: moment)
+    }
+
+    private var graphActions: TracePlot.Actions {
+        TracePlot.Actions(zoom: { date in
+            monitor.focus(date)
+            selected = date
+            hovered = nil
+        }, flags: monitor.reviewName == nil ? monitor.flags : nil)
     }
 
     private var banner: Analysis.Kind? {
@@ -163,13 +240,18 @@ struct Dashboard: View {
                 ForEach(InvestigationPane.allCases, id: \.self) { pane in
                     Button("Investigate \(pane.rawValue)…") { monitor.investigation = pane }
                 }
+                Divider()
+                Button("Compare before and after…") { comparing = true }
+                Button("Connection summary…") {
+                    summaryText = RangeReport(trace).text(for: trace)
+                }.disabled(trace.rows.isEmpty)
             } label: {
                 Label("Clues", systemImage: "list.bullet.rectangle")
             } primaryAction: {
                 monitor.investigation = monitor.reviewName == nil && monitor.recordActivity ? .apps : .timings
             }
             .fixedSize()
-            .help("Review repeating stalls, process starts and other changes across the recording")
+            .help("Investigate stalls, compare changes or read a connection summary")
             .disabled(monitor.loadingRecording || monitor.clearing || !monitor.ready)
             Button {
                 monitor.mark()
@@ -197,6 +279,7 @@ struct Dashboard: View {
                 MenuPreferences(monitor: monitor)
                 Divider()
                 Toggle("Measure router delay", isOn: $monitor.probeEnabled)
+                Toggle("Measure Wi-Fi traffic", isOn: $monitor.trafficEnabled)
                 Toggle("Record local app, process and device activity", isOn: $monitor.recordActivity)
                 Toggle("Check Wi-Fi request log after stalls (this session)", isOn: $monitor.checkLogs)
                     .disabled(!monitor.recordActivity || !monitor.probeEnabled)
@@ -243,6 +326,10 @@ struct Dashboard: View {
                 Button(monitor.reviewName == nil ? "Now" : "End") { clearCursor(); monitor.goLive() }.controlSize(.small)
             }
             Spacer(minLength: 4)
+            iconButton("magnifyingglass", "Inspect 15 seconds around this reading") {
+                if let time = cursor ?? trace.rows.last?.time { inspect(time) }
+            }
+            .disabled(trace.rows.isEmpty || monitor.loadingRecording)
             if let cursor {
                 Text(displayed == nil ? "No reading" : cursor.formatted(.dateTime.hour().minute().second()))
                     .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
@@ -267,8 +354,8 @@ struct Dashboard: View {
                             LazyVStack(alignment: .leading, spacing: 3) {
                                 ForEach(trace.events) { event in
                                     Button {
-                                        selected = event.time
                                         showEvents = false
+                                        inspect(event.time)
                                     } label: {
                                         HStack {
                                             Image(systemName: event.symbol)
@@ -290,20 +377,22 @@ struct Dashboard: View {
     }
 
     private func sectionHeader(kind: TraceKind) -> some View {
-        let noise = displayed?.radio.noise
         let value = kind.reading(displayed)
         return HStack(alignment: .center, spacing: 7) {
             Image(systemName: kind.symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(kind.color)
             Text(kind.title).font(.system(size: 14, weight: .semibold))
             if monitor.module == .radio && kind.radioLevel {
-                Picker("Radio reading", selection: $useSignal) {
-                    Text("Noise").tag(false)
-                    Text("Signal").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 128).controlSize(.small)
-            } else if kind == .noise, let noise {
-                Text(noise >= monitor.level ? "Above guide" : "Below guide")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(noise >= monitor.level ? TraceInk.warning : TraceInk.radio)
+                Picker("Radio reading", selection: $radioTrace) {
+                    Text("Noise").tag(TraceKind.noise)
+                    Text("Signal").tag(TraceKind.signal)
+                    Text("Clarity").tag(TraceKind.clarity)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 181).controlSize(.small)
+            } else if kind == .noise {
+                Text("More negative is quieter").font(.caption).foregroundStyle(.secondary)
+            } else if kind == .router && trace.timeoutCount == 0 {
+                Text("Lower is faster").font(.caption).foregroundStyle(.secondary)
+            } else if kind == .transmit {
+                Text("Mac to Wi-Fi point").font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             if kind == .router && trace.timeoutCount > 0 {
@@ -311,6 +400,7 @@ struct Dashboard: View {
                 Text("▼ \(lost) \(lost == 1 ? "timeout" : "timeouts") in range")
                     .font(.caption).foregroundStyle(.red)
             }
+            ReadingLabel(kind: kind, sample: displayed)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(value.number).font(.system(size: value.unit.isEmpty ? 17 : 25, weight: .semibold, design: .rounded))
                     .monospacedDigit().foregroundStyle(kind == .router && displayed?.probe == .timeout ? Color.red : .primary)
@@ -320,11 +410,12 @@ struct Dashboard: View {
     }
 
     private func plot(_ kind: TraceKind) -> some View {
-        TracePlot(timeline: trace, kind: kind, level: monitor.level, cursor: cursor, hover: { date in
-            hovered = date
-        }, select: { date in
-            selected = trace.nearest(to: date)?.time
-        }).frame(minHeight: 75, maxHeight: .infinity)
+        let missing: String? = kind.traffic ? (monitor.reviewName != nil ? "CSV files omit traffic" :
+            monitor.trafficEnabled ? nil : "Traffic measurement is off") : nil
+        return TracePlot(timeline: trace, kind: kind, level: monitor.level, cursor: cursor,
+                         hover: { hovered = $0 }, select: inspect, missing: missing, actions: graphActions)
+            .frame(minHeight: 75, maxHeight: .infinity)
+            .help("Click to inspect 15 seconds around this time")
     }
 
     private var workloadStrip: some View {
@@ -339,7 +430,7 @@ struct Dashboard: View {
             if let power = activity?.power {
                 Text(power).lineLimit(1)
             }
-            Text("↓ " + Workload.rate(load?.receivedPerSecond) + "   ↑ " + Workload.rate(load?.sentPerSecond))
+            Text("↓ " + Workload.rate(displayed?.receivedPerSecond) + "   ↑ " + Workload.rate(displayed?.sentPerSecond))
                 .monospacedDigit().fixedSize()
                 .help("Wi-Fi bytes received and sent per second, across the interface.")
         }.font(.caption).foregroundStyle(.secondary)
@@ -351,9 +442,12 @@ struct Dashboard: View {
             Label(radio?.connectionLabel ?? "No sample", systemImage: "wifi")
                 .lineLimit(1).minimumScaleFactor(0.85)
             Spacer(minLength: 0)
-            Text("Signal " + (radio?.signal.map { "\($0) dBm" } ?? "—"))
-                .help("Signal strength (RSSI). A dash means macOS returned no usable value.")
-            Text("Tx " + (radio?.txMbps.map { "\(Int($0.rounded())) Mbps" } ?? "—"))
+            HStack(spacing: 5) {
+                Text("Signal " + (radio?.validSignal.map { "\($0) dBm" } ?? "—"))
+                ReadingLabel(kind: .signal, sample: displayed)
+            }
+            .help("Closer to zero is stronger. −55 dBm is stronger than −75 dBm.")
+            Text("Link " + (radio?.txMbps.map { "\(Int($0.rounded())) Mbps" } ?? "—"))
                 .help("Transmit link rate reported by macOS, separate from internet speed.")
             Spacer(minLength: 0)
             Label(displayed?.displays?.description ?? "Unknown", systemImage: "display")
@@ -366,14 +460,16 @@ struct Dashboard: View {
     private var radioDetails: some View {
         let row = displayed
         let radio = row?.radio
-        let margin = radio?.signal.flatMap { signal in radio?.noise.map { signal - $0 } }
+        let margin = radio?.clarity
         let updates = trace.rows.compactMap { $0.activity?.evidence?.updates?.count }
         let changes = trace.rows.compactMap { $0.activity?.evidence?.handoffs?.count }
         return VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text("Radio details").font(.headline)
+                Text("Wi-Fi details").font(.headline)
                 Spacer()
-                Text("Signal to noise  " + (margin.map { "\($0) dB" } ?? "—")).monospacedDigit()
+                Text("Clarity  " + (margin.map { "\($0) dB" } ?? "—")).monospacedDigit()
+                ReadingLabel(kind: .clarity, sample: row)
+                Text("·  Higher is better").font(.caption).foregroundStyle(.secondary)
             }
             Divider()
             HStack {
@@ -397,9 +493,18 @@ struct Dashboard: View {
                 Text("100% = one core").font(.caption).foregroundStyle(.secondary)
             }
             if leaders.isEmpty {
-                Text(monitor.reviewName != nil ? "CSV recordings omit app and traffic activity." :
-                        monitor.recordActivity ? "No readable processes for this sample." : "Local activity is off.")
-                    .foregroundStyle(.secondary)
+                if monitor.reviewName == nil && !monitor.recordActivity {
+                    HStack {
+                        Text("Process and device recording is off.").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Enable local activity") { monitor.recordActivity = true }
+                            .controlSize(.small)
+                            .help("Record app and process names, CPU use and device changes on this Mac.")
+                    }
+                } else {
+                    Text(monitor.reviewName != nil ? "CSV recordings omit app and traffic activity." :
+                         "No readable processes for this sample.").foregroundStyle(.secondary)
+                }
             }
             ForEach(Array(leaders.enumerated()), id: \.offset) { _, process in
                 HStack(spacing: 10) {
@@ -420,8 +525,8 @@ struct Dashboard: View {
             GridRow {
                 Text("Display comparison").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                 Text("Samples")
-                Text("Median noise")
-                Text("Router p95")
+                Text("Typical noise").help("The middle noise reading. More negative is quieter.")
+                Text("95% within").help("About 95 in 100 router replies arrived within this time. Lower is faster.")
                 Text("Timeouts")
             }.font(.caption).foregroundStyle(.secondary)
             Divider()
@@ -458,7 +563,9 @@ struct Dashboard: View {
             Text(monitor.paused ? "Sampling paused" : monitor.reviewName == nil ? "Every 2 seconds" : "Live sampling continues")
             Spacer()
             Button("How to read") { showGuide.toggle() }.buttonStyle(.link)
-                .popover(isPresented: $showGuide, arrowEdge: .top) { guide }
+                .popover(isPresented: $showGuide, arrowEdge: .top) {
+                    ScrollView { guide }.frame(width: 374, height: 414)
+                }
             Button("Open CSV…") { monitor.openRecording() }.controlSize(.small)
                 .disabled(monitor.loadingRecording)
             Button("Export CSV…") { monitor.export() }.controlSize(.small)
@@ -469,11 +576,16 @@ struct Dashboard: View {
     private var guide: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("How to read WiFiTrace").font(.headline)
-            Text("Less negative noise means a noisier radio environment. The dashed guide is adjustable. A high value alone cannot identify the source.")
+            Text("Signal is what your Mac hears from Wi-Fi. −55 dBm is stronger than −75 dBm. Move closer if the signal is weak.")
+            Text("Noise is the background. −95 dBm is quieter than −75 dBm. The dashed line is a personal guide.")
+            Text("Clarity is the gap between signal and noise, also called the signal-to-noise ratio. A signal of −60 dBm with noise of −90 dBm gives 30 dB. A bigger gap is better. Aim for 25 dB or more for calls.")
+            Text("Wi-Fi link rate describes the local connection. Download and upload show current use. Neither measures your internet speed.")
             Text("Router delay measures a local round trip over Wi-Fi. A red triangle means no reply within 1.2 seconds. Select a timeout in the event list to jump to the first missed reply in a group. Some routers ignore probes.")
-            Text("Purple bars mark active external screens. Vertical lines show display or Wi-Fi changes. Blue dots show activity and orange dots show your markers. Click a trace to inspect a moment.")
-            Text("Clues → Apps shows processes near each incident. Timings compares repeated stalls with the times between them. Local activity stays on this Mac and is excluded from CSV files. Turn it off under … at any time.")
-            Text("The table groups connected readings across this range. Router p95 excludes timeouts. Compare similar networks, locations and workloads.")
+            Text("Purple bars mark external screens. Vertical lines show display or Wi-Fi changes. Blue dots show activity and orange dots show markers. Click a graph to inspect 15 seconds, or right-click to zoom or flag a time.")
+            Text("All graphs shares a time axis across readings. Click a graph label to expand it. Top process CPU shows the busiest measured process at each point. That process can change.")
+            Text("Clues → Apps shows processes near each incident. Timings compares repeated stalls with the times between them. Optional activity recording stays on this Mac and is excluded from CSV files.")
+            Text("Clues → Compare before and after shows what changed around a marker or display change. Choose Connection summary for a plain-language report of this range.")
+            Text("The table groups connected readings across this range. “95% within” describes the slower end of successful replies. Timeouts are separate. Compare similar networks, locations and workloads.")
             Text("Missing readings appear as gaps or dashes. This app stores no network names, addresses or display identifiers.")
         }.font(.callout).fixedSize(horizontal: false, vertical: true).padding(18).frame(width: 354)
     }

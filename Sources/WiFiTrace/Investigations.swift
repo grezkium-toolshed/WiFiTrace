@@ -63,7 +63,8 @@ struct AppLead: Identifiable, Sendable {
 
     let id: String
     var processes = Set<String>()
-    var latest: Date?
+    var moments = [AppMoment]()
+    var latest: Date? { moments.first?.time }
     var occurrences = [Occurrence]()
     var comparisons = [PatternReport.Clue]()
     var beforeResults = [UpdateSchedule.Launch]()
@@ -87,15 +88,15 @@ struct AppLead: Identifiable, Sendable {
         var leads = [String: AppLead]()
         var owners = [String: String]()
         var bursts = [String: [Date]]()
-        func register(_ event: ProcessEvent) {
+        func register(_ event: ProcessEvent, as kind: AppMoment.Kind) {
             let name = event.parent ?? event.name
             if leads[name] == nil { leads[name] = AppLead(id: name) }
             if event.name != name { leads[name]?.processes.insert(event.name) }
-            if event.time > (leads[name]?.latest ?? .distantPast) { leads[name]?.latest = event.time }
+            leads[name]?.moments.append(AppMoment(event: event, kind: kind))
             owners[event.label] = name
         }
         for start in starts {
-            register(start)
+            register(start, as: .start)
             let owner = start.parent ?? start.name
             // One scheduled job may launch several workers almost at once.
             if start.time.timeIntervalSince(bursts[owner]?.last ?? .distantPast) >= 12 {
@@ -103,9 +104,9 @@ struct AppLead: Identifiable, Sendable {
             }
         }
         for event in events where event.kind == .launch {
-            register(ProcessEvent(time: event.time, name: event.name))
+            register(ProcessEvent(time: event.time, name: event.name), as: .open)
         }
-        for request in requests { register(request) }
+        for request in requests { register(request, as: .request) }
 
         struct Evidence {
             var starts = Set<String>()
@@ -162,6 +163,10 @@ struct AppLead: Identifiable, Sendable {
         for (owner, dates) in bursts where dates.count >= 5 {
             guard let run = Recurrence.launches(dates, in: rows) else { continue }
             leads[owner]?.routine = LaunchTiming(run, rows: rows, stalls: stalls)
+        }
+        for name in leads.keys {
+            guard let moments = leads[name]?.moments, moments.count > 1 else { continue }
+            leads[name]?.moments = AppMoment.ordered(moments)
         }
         return leads.values.sorted {
             if $0.order != $1.order { return $0.order > $1.order }

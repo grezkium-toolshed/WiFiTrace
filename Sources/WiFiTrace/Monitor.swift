@@ -13,6 +13,10 @@ final class Monitor {
     let audit = ScanAudit()
     let flags = InvestigationFlags()
     var investigation: InvestigationPane?
+    struct Inspection: Identifiable {
+        let id: Date
+    }
+    var inspection: Inspection?
     var appFocus: String?
     var module: LiveModule = .overview
     var menuMetric = MenuMetric(rawValue: UserDefaults.standard.string(forKey: "menuMetric") ?? "") ?? .noise {
@@ -59,11 +63,13 @@ final class Monitor {
     var level: Int = UserDefaults.standard.object(forKey: "noiseLevel") as? Int ?? -80 {
         didSet { UserDefaults.standard.set(level, forKey: "noiseLevel"); statusChanged?() }
     }
-    var recordActivity: Bool = !UserDefaults.standard.bool(forKey: "omitActivity") {
+    // New installations skip named activity. Preserve an
+    // explicit preference and the previous default for active 1.1 recorders.
+    var recordActivity: Bool = (UserDefaults.standard.object(forKey: "omitActivity") as? Bool) == false {
         didSet {
             UserDefaults.standard.set(!recordActivity, forKey: "omitActivity")
             if !recordActivity { audit.enabled = false }
-            restart()
+            if ready { restart() }
         }
     }
     var probeEnabled: Bool = !UserDefaults.standard.bool(forKey: "noProbe") {
@@ -74,6 +80,15 @@ final class Monitor {
                 Task { await gateway.stop() }
             }
             restart()
+        }
+    }
+    // Older versions grouped traffic with activity. Honor a prior opt-out
+    // before recording the independent preference on the first launch.
+    var trafficEnabled = !((UserDefaults.standard.object(forKey: "omitTraffic") as? Bool)
+                           ?? UserDefaults.standard.bool(forKey: "omitActivity")) {
+        didSet {
+            UserDefaults.standard.set(!trafficEnabled, forKey: "omitTraffic")
+            if ready { restart() }
         }
     }
     var pinWindow = false { didSet { window?.level = pinWindow ? .floating : .normal } }
@@ -89,6 +104,12 @@ final class Monitor {
                 buffer = try await archive.recent()[...]
             } catch {
                 failure = "Saved history could not be loaded. New readings remain visible."
+            }
+            if UserDefaults.standard.object(forKey: "omitTraffic") == nil {
+                UserDefaults.standard.set(!trafficEnabled, forKey: "omitTraffic")
+            }
+            if UserDefaults.standard.object(forKey: "omitActivity") == nil {
+                recordActivity = buffer.contains { $0.activity != nil }
             }
             ready = true
             flags.prune(before: Date().addingTimeInterval(-History.retention))
@@ -129,6 +150,7 @@ final class Monitor {
         lastAnalysis = nil
         pattern = nil
         resultRhythm = nil
+        if running { latest = nil }
         observer.observe(running && recordActivity)
         statusChanged?()
         guard running else {
@@ -156,11 +178,12 @@ final class Monitor {
                 var time = Date()
                 let displays = Displays.current()
                 var activity: Activity?
+                var traffic: Sample.Traffic?
                 var starts: [ProcessStart]?
                 if recordActivity {
                     async let devices = peripherals.changes()
                     let activitySample = await processes.read()
-                    let load = await workload.read(interface: interface, pids: activitySample.pids)
+                    let load = await workload.read(interface: trafficEnabled ? interface : nil, pids: activitySample.pids)
                     let changes = await devices
                     time = Date()
                     let wifi = await sampler.notifications(for: interface, through: time)
@@ -171,6 +194,10 @@ final class Monitor {
                         starts: starts?.map { ProcessEvent(time: $0.time, name: $0.name, parent: $0.parent) },
                         updates: wifi.updates, handoffs: wifi.handoffs
                     )
+                } else if trafficEnabled {
+                    let load = await workload.read(interface: interface, pids: [])
+                    guard generation == id, !Task.isCancelled else { break }
+                    traffic = Sample.Traffic(load)
                 }
                 var result: GatewayReading = probeEnabled ? .unavailable : .disabled
                 if let interface, probeEnabled { result = await gateway.measure(interfaceName: interface) }
@@ -180,6 +207,7 @@ final class Monitor {
                     activity?.evidence?.requests = audit.capture(starts, sample: sample)
                 }
                 sample.activity = activity
+                sample.traffic = traffic
                 sample.marked = wantsMarker
                 wantsMarker = false
                 if let last = buffer.last, last.time >= time { buffer.removeAll { $0.time >= time } }
@@ -254,10 +282,32 @@ final class Monitor {
     func goLive() { inspectingUntil = nil; refresh() }
     func snapshot() -> [Sample] { Array(recording ?? buffer) }
 
+    var recordedRange: ClosedRange<Date>? {
+        let source = recording ?? buffer
+        guard let first = source.first, let last = source.last else { return nil }
+        return first.time...last.time
+    }
+
+    // Include a preceding point for transitions and the later samples where
+    // a delayed Wi-Fi log check can have stored earlier event timestamps.
+    func moment(at center: Date) -> MomentEvidence {
+        let source = recording ?? buffer
+        var left = source.startIndex, right = source.endIndex
+        let start = center.addingTimeInterval(-7.5)
+        while left < right {
+            let mid = left + (right - left) / 2
+            if source[mid].time < start { left = mid + 1 } else { right = mid }
+        }
+        left = max(source.startIndex, left - 1)
+        let end = center.addingTimeInterval(97.5)
+        let after = source[left...].firstIndex { $0.time > end } ?? source.endIndex
+        return MomentEvidence(rows: Array(source[left..<min(source.endIndex, after + 1)]), center: center)
+    }
+
     // The status item always reflects the live recorder. The dashboard can
     // independently inspect an old sample, a longer range or an imported file.
     func recentSamples(_ seconds: TimeInterval = 300) -> [Sample] {
-        guard let last = latest ?? buffer.last else { return [] }
+        guard let last = latest else { return [] }
         let from = last.time.addingTimeInterval(-seconds)
         return buffer.suffix(Int(seconds) + 2).filter { $0.time >= from }
     }
@@ -265,6 +315,19 @@ final class Monitor {
     func show(_ module: LiveModule) {
         investigation = nil
         self.module = module
+    }
+
+    // The menu bar shows a live five-minute window. Keep a separate, open
+    // recording intact when the user asks to bring that window forward.
+    func openFromPanel(_ module: LiveModule, pane: InvestigationPane?) {
+        guard reviewName == nil, !loadingRecording else { return }
+        if let pane {
+            investigation = pane
+        } else {
+            inspectingUntil = nil
+            span = .minutes
+            show(module)
+        }
     }
 
     func focus(_ moment: Date) {
@@ -316,7 +379,7 @@ final class Monitor {
     }
 
     func review(_ url: URL) {
-        guard !loadingRecording, url.isFileURL, url.pathExtension.lowercased() == "csv" else { return }
+        guard inspection == nil, !loadingRecording, url.isFileURL, url.pathExtension.lowercased() == "csv" else { return }
         loadingRecording = true
         Task {
             defer { loadingRecording = false }
@@ -335,6 +398,7 @@ final class Monitor {
     }
 
     func dismissRecording() {
+        inspection = nil
         recording = nil
         reviewName = nil
         inspectingUntil = nil

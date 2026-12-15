@@ -1,0 +1,61 @@
+# How to interpret an investigation
+
+Imagine a service starts helpers every minute, but slow replies occur every five minutes. Check whether a particular helper started before the first Wi-Fi result update during those stalls, and whether it also ran during normal replies. Several helpers can start together. Process names and CPU use suggest what to test next.
+
+| Observation | What it establishes |
+|---|---|
+| Observed nearby | WiFiTrace observed a process or app start in the five seconds leading up to the incident, a busy process at onset or a nearby scan request. One overlap is enough to investigate. |
+| Repeated timing match | The label appears at least twice, in at least half the measured stall windows, with at least two more matches and a 30 percentage-point advantage over paired comparisons. |
+| Wi-Fi results updated | CoreWLAN reported fresh scan results. A single scan can generate several updates. Update counts alone cannot identify the caller. |
+| Started before the first update | Among matched stalls with fully observed result updates, the earliest matching start preceded the first update. Result delivery can lag the actual scan. |
+| Logged scan request | A readable system log entry identified the requesting process. A parent is attached only for a matching process ID and name observed starting within the previous 15 seconds. The request itself cannot establish the cause of the delay. |
+| Access-point change | macOS reported a change of association. A reconnect can trigger it. The app does not identify a mesh node or store access-point addresses. |
+
+**Check Wi-Fi request log after stalls** is optional and off at launch. Enable it under **…** or in **Timings** for the current session. It needs both activity collection and router checks. After a stall the app waits about 12 seconds, then uses a read-only, filtered query for recent system-wide Wi-Fi scan requests. It looks back at most 90 seconds, runs at most once per minute, uses current permissions and never asks to elevate. On failure it stops querying until a retry or sampler restart. Redaction, permissions and changes to macOS log formats can limit the results. An unavailable or quiet log does not rule out a scan. The app never triggers an active Wi-Fi scan. A requester can be a background service, and user permissions can limit which parent labels are visible.
+
+## Timing rules
+
+- A router stall is a timeout, one reply taking at least 500 ms, or two replies of at least 200 ms less than 5.5 seconds apart on the same link. Nearby slow replies form a group.
+- Three similarly spaced groups suggest an interval between 20 seconds and 30 minutes. The detector considers both timeout groups and all stalls. It tests later predictions against equal windows halfway between them, adjusting the period only after scoring each prediction. For five-minute intervals a window extends from five seconds before to 15 seconds after the prediction. Short periods use shorter windows.
+- A supported repeating pattern requires at least two later hits, at least two measured comparisons, a hit rate of 60% or more and an advantage of at least 30 percentage points. Gaps and unavailable probes are excluded. Two measured misses stop the forecast. This is a retrospective search across candidate intervals. It is not a statistical significance test.
+- App launch schedules are detected separately. Helpers sharing a parent and starting within 12 seconds of the first launch count as one group. Timings shows supported schedules for apps near incidents or flagged for review. The paired comparison and the other runs with normal replies help expose background work that also happens without stalls.
+- Wi-Fi result schedules are detected independently of router stalls. Multiple updates within 12 seconds of the first one form one group. Once a schedule has support, Timings can keep showing the next group even if normal router replies resume. Open **Review update times** to inspect or flag an individual group.
+- The display table in Timings counts groups with at least one stall or timeout. It requires measured probe and result windows and a consistent display category, band and channel. Reported association changes inside a window exclude that group. A change between windows, a different access point, movement or changing workloads can still affect the comparison. The table cannot establish which device caused an issue.
+- A noise change requires at least 8 dB in one direction for two readings after three fairly stable readings. A fall is quieter. A connected reading followed by Wi-Fi off or disconnected flags a connection loss. Missing readings are excluded.
+- Incident cards report changes before onset and up to ten seconds after the incident. Only events at or before onset contribute to repeated coincidences. CPU is per core, so a process can exceed 100%. The traffic figures measure total Wi-Fi bytes across apps. Traffic peaks above 1 MB/s and at least four times the preceding median stand out in the incident details.
+
+
+## Reading the graphs
+
+Click a chart to open a 15-second window. Each side covers 7.5 seconds and the selected instant belongs to the second half for app comparisons. A click on a dense graph picks a measurement near the clicked height, which keeps short spikes reachable when a graph column holds many samples. Select an event to align the graphs with its timestamp. A reading can be up to 3.5 seconds away. The footer shows the actual sample time. A late log result keeps its original event time.
+
+**Center here** moves the window to the selection. The arrows move 15 seconds at a time. **Show on chart** returns to the selected point in a five-minute range. **Done** returns to the previous view. A partial window means the recording ends early, starts late or has an internal gap. Live windows can fill in as the next few samples arrive.
+
+The purple bar under the noise graph means an external display was active. Purple lines mark a change of display or Wi-Fi state. Blue dots indicate activity, orange marks are manual markers and red triangles show unanswered router checks. Move the dashed noise guide under **… → Noise guide**. Labels use the same fixed scale in every recording so that changing a personal guide never rewrites the interpretation.
+
+### Reading guides
+
+| Reading | Labels | What to try |
+| --- | --- | --- |
+| Signal in dBm | Strong at −67 or higher, fair from −74 to −68, weak at −75 or lower | Move closer to the router or mesh point and check the same task again. |
+| Background noise in dBm | Quiet at −90 or lower, moderate from −89 to −81, high at −80 or higher | Move one accessory or cable at a time, keeping the Mac in place. Check clarity too. |
+| Clarity in dB | Clear at 25 or higher, fair from 20 to 24, low below 20 | Compare signal and noise. A fall in clarity can come from either one. |
+| Router reply in milliseconds | Quick below 50, elevated from 50, slow from 100 and very slow from 200 | Compare a quiet period with a busy one. Check whether missed replies occur when the graph changes. |
+
+These are WiFiTrace's practical guides. Signal requirements vary with the hardware and task. [Apple describes when a Mac starts looking for another access point](https://support.apple.com/en-euro/guide/deployment/dep98f116c0f/web), and [Cisco Meraki explains why the signal-to-noise gap matters for calls](https://documentation.meraki.com/Wireless/Design_and_Configure/Architecture_and_Best_Practices/Signal-to-Noise_Ratio_%28SNR%29_and_Wireless_Signal_Strength). A threshold alone cannot establish that a call failed.
+
+[CoreWLAN](https://developer.apple.com/documentation/corewlan/cwinterface/noisemeasurement%28%29) supplies Wi-Fi measurements. Missing values are excluded. Clarity uses signal and noise from the same observation. The link rate describes the radio link, while traffic measures total interface use in bytes per second. A high transfer rate can be entirely normal. Top process CPU shows the busiest observed process at each point, which can change from sample to sample. One CPU core counts as 100%.
+
+When Wi-Fi is the primary route, WiFiTrace sends one small ICMP echo to the local IPv4 gateway about every two seconds. It binds to the Wi-Fi interface and limits the request to one hop. A timeout means no accepted reply arrived within 1.2 seconds. Some routers ignore or deprioritize these requests. A VPN, Ethernet route or Local Network permissions may prevent a measurement. Gaps, disabled checks and unavailable routes are excluded from the reply counts.
+
+In Quick View the router strip keeps the worst observation in each five-second interval. Short green bars are replies under 200 ms, taller amber bars indicate 200 ms or more, red bars include a timeout and gray bars lack measurements. The optional menu bar history covers one minute in two-second columns with a logarithmic delay scale.
+
+## Comparing one change
+
+**Apps** lists a parent or helper even after a single observed start. Search the **All** list if a job ran without a delay. A flag keeps an app at the top. The pencil sets a local nickname. Expand an app's numbers for typical signal, noise and clarity, the slowest successful router reply and the number of unanswered checks. Each radio value needs two valid observations on that side. Nearby launches can share the same samples. Inspect a partial window directly when the app cannot fairly compare the two halves.
+
+Use **Clues → Compare before and after** to compare a marker or display change over 1, 5 or 15 minutes on each side. The comparison skips the ten seconds immediately before and after the change. It flags gaps, other markers and detected changes of Wi-Fi state, channel or access point. The Overview table groups connected samples across the selected range by active display. A different location, background transfer or unobserved mesh switch can affect either comparison.
+
+**Typical** means the median. **95% within** estimates how quickly 95 out of 100 successful replies arrived. Timeouts count separately. A short sample can make this estimate unstable.
+
+In **Activity**, filter by events, devices or process starts. In **Incidents**, change the look-back interval to 10, 20, 30 or 60 seconds. Those two lists show a snapshot. Refresh them for newer readings. **Apps** and **Timings** refresh while live sampling continues.

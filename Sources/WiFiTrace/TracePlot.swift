@@ -19,6 +19,11 @@ enum TraceInk {
 }
 
 struct TracePlot: View {
+    struct Actions {
+        let zoom: (Date) -> Void
+        let flags: InvestigationFlags?
+    }
+
     let timeline: Timeline
     let kind: TraceKind
     let level: Int
@@ -26,49 +31,115 @@ struct TracePlot: View {
     let hover: (Date?) -> Void
     let select: (Date) -> Void
     var compact = false
+    var missing: String?
+    var actions: Actions?
+    @State private var pointedTime: Date?
     private var gutter: CGFloat { compact ? 3 : 38 }
     private var trailing: CGFloat { compact ? 4 : 9 }
 
     private var hasData: Bool {
-        timeline.rows.contains { kind.value($0) != nil || (kind == .router && $0.probe == .timeout) }
+        timeline.rows.contains { kind.value($0) != nil || (kind == .router && $0.usableProbe && $0.probe == .timeout) }
+    }
+
+    private struct Series: View, Equatable {
+        let plot: TracePlot
+
+        nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+            let a = lhs.plot, b = rhs.plot
+            return a.timeline.revision == b.timeline.revision && a.kind == b.kind &&
+                a.level == b.level && a.compact == b.compact && a.missing == b.missing &&
+                (a.cursor == nil) == (b.cursor == nil)
+        }
+
+        var body: some View {
+            ZStack {
+                Canvas { context, size in
+                    plot.render(&context, size: size)
+                }
+                if !plot.hasData {
+                    Text(plot.compact ? (plot.missing ?? "No readings") : plot.emptyLabel)
+                        .font(plot.compact ? .caption : .callout)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(.leading, plot.gutter)
+                }
+            }
+        }
     }
 
     var body: some View {
         GeometryReader { geo in
             let width = max(1, geo.size.width - gutter - trailing)
-            let lookup = { (x: CGFloat) in
-                timeline.start.addingTimeInterval(timeline.duration * max(0, min(1, (x - gutter) / width)))
+            let lookup = { (point: CGPoint) in
+                let part = max(0, min(1, (point.x - gutter) / width))
+                let date = timeline.start.addingTimeInterval(timeline.duration * part)
+                let height = max(1, geo.size.height - 14)
+                let fraction = max(0, min(1, 1 - (point.y - 7) / height))
+                return timeline.inspectTime(near: date, secondsPerPoint: timeline.duration / width,
+                                            heightFraction: fraction, kind: kind)
             }
             ZStack {
-                Canvas { context, size in
-                    render(&context, size: size)
-                }
-                if !hasData {
-                    Text(compact ? "No readings" : emptyLabel)
-                        .font(compact ? .caption : .callout)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 12).padding(.vertical, 4)
-                        .background(.regularMaterial, in: Capsule())
-                        .padding(.leading, gutter)
+                Series(plot: self).equatable()
+                if let cursor, cursor >= timeline.start && cursor <= timeline.end {
+                    Canvas { context, size in
+                        let x = gutter + cursor.timeIntervalSince(timeline.start) / timeline.duration * width
+                        let h = max(1, size.height - 14)
+                        context.fill(Path(CGRect(x: x - 0.5, y: 6, width: 1, height: h + 2)),
+                                     with: .color(.primary.opacity(0.6)))
+                        if let row = timeline.nearest(to: cursor), let value = kind.value(row) {
+                            let (low, high) = timeline.scale(kind)
+                            let y = 7 + h * (1 - max(0, min(1, (value - low) / (high - low))))
+                            let dot = Path(ellipseIn: CGRect(x: x - 4, y: y - 4, width: 8, height: 8))
+                            context.fill(dot, with: .color(kind.color))
+                            context.stroke(dot, with: .color(.init(nsColor: .windowBackgroundColor)), lineWidth: 1.5)
+                        }
+                    }
                 }
             }
             .contentShape(Rectangle())
             .onContinuousHover { phase in
                 switch phase {
-                case let .active(point): hover(lookup(point.x))
+                case let .active(point):
+                    let date = lookup(point)
+                    if actions != nil { pointedTime = date }
+                    hover(date)
                 case .ended: hover(nil)
                 }
             }
-            .onTapGesture { point in select(lookup(point.x)) }
+            .onTapGesture { point in select(lookup(point)) }
+            .contextMenu {
+                if let actions, let date = pointedTime ?? cursor ?? timeline.rows.last?.time,
+                   date >= timeline.start && date <= timeline.end {
+                    Text(date.formatted(.dateTime.day().month(.abbreviated).hour().minute().second()))
+                    Button("Inspect 15 seconds") { select(date) }
+                    if let sample = timeline.nearest(to: date) {
+                        Button("Show in a 5-minute window") { actions.zoom(sample.time) }
+                        if let flags = actions.flags {
+                            Button(flags.moments.contains(sample.time) ? "Remove time flag" : "Flag in Timings") {
+                                flags.toggle(moment: sample.time)
+                            }
+                        }
+                    }
+                }
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(kind.title + " history")
         .accessibilityValue(accessibilitySummary)
+        .accessibilityAction(named: Text("Inspect reading")) {
+            if let date = cursor ?? timeline.rows.last?.time { select(date) }
+        }
     }
 
     private var emptyLabel: String {
         if timeline.rows.isEmpty { return "No samples in this interval" }
+        if let missing { return missing }
         if kind == .router && timeline.rows.last?.probe == .disabled { return "Router checks are off" }
+        if (kind.radioLevel || kind == .router || kind == .transmit),
+           !timeline.rows.contains(where: { $0.radio.state == .connected }) {
+            return timeline.rows.last?.radio.connectionLabel ?? kind.unavailable
+        }
         return kind.unavailable
     }
 
@@ -85,7 +156,7 @@ struct TracePlot: View {
         let box = CGRect(x: gutter, y: top, width: w, height: h)
         let ink = kind.color
         let primary = Color.primary
-        let (low, high) = kind.range(timeline.rows)
+        let (low, high) = timeline.scale(kind)
         let ticks = [low, (low + high) / 2, high]
         func x(_ date: Date) -> CGFloat {
             gutter + date.timeIntervalSince(timeline.start) / timeline.duration * w
@@ -109,8 +180,8 @@ struct TracePlot: View {
             let xpos = gutter + w * CGFloat(i) / 4
             segment(CGPoint(x: xpos, y: top), CGPoint(x: xpos, y: floor), primary.opacity(0.08), 0.65)
         }
-        if kind == .noise {
-            let value = y(Double(level))
+        if kind == .noise || kind == .clarity {
+            let value = y(kind == .clarity ? 25 : Double(level))
             segment(CGPoint(x: gutter, y: value), CGPoint(x: box.maxX, y: value), TraceInk.warning.opacity(0.76), 1, dash: [4, 4])
         }
 
@@ -151,7 +222,7 @@ struct TracePlot: View {
         }
         for row in timeline.rows {
             let xpos = x(row.time)
-            if let previous, row.time.timeIntervalSince(previous) > 5.5 { finish(); closeStrip() }
+            if let previous, row.time.timeIntervalSince(previous) >= 5.5 { finish(); closeStrip() }
             previous = row.time
             if row.displays?.activeExternal == true {
                 if stripStart == nil { stripStart = xpos }
@@ -160,7 +231,7 @@ struct TracePlot: View {
             let value = kind.value(row)
             guard let value else {
                 finish()
-                if kind == .router && row.probe == .timeout {
+                if kind == .router && row.usableProbe && row.probe == .timeout {
                     lost.move(to: CGPoint(x: xpos - 3.5, y: top))
                     lost.addLine(to: CGPoint(x: xpos + 3.5, y: top))
                     lost.addLine(to: CGPoint(x: xpos, y: top + 6)); lost.closeSubpath()
@@ -187,7 +258,7 @@ struct TracePlot: View {
         for event in timeline.events where !event.isTimeout && !compact {
             let xpos = x(event.time)
             if event.isActivity {
-                if kind == .noise || kind == .signal || kind == .download {
+                if kind.radioLevel || kind == .download {
                     graphics.fill(Path(ellipseIn: CGRect(x: xpos - 2.8, y: top - 2.8, width: 5.6, height: 5.6)),
                                   with: .color(TraceInk.delay))
                 }
@@ -202,15 +273,6 @@ struct TracePlot: View {
            abs(x(lastTime) - latestDot.x) <= 1, cursor == nil {
             graphics.fill(Path(ellipseIn: CGRect(x: latestDot.x - 3, y: latestDot.y - 3, width: 6, height: 6)), with: .color(ink))
         }
-        if let cursor, cursor >= timeline.start && cursor <= timeline.end {
-            let pos = x(cursor)
-            segment(CGPoint(x: pos, y: top - 1), CGPoint(x: pos, y: floor), primary.opacity(0.6), 1)
-            if let row = timeline.nearest(to: cursor),
-               let v = kind.value(row) {
-                let dot = Path(ellipseIn: CGRect(x: pos - 4, y: y(v) - 4, width: 8, height: 8))
-                graphics.fill(dot, with: .color(ink)); graphics.stroke(dot, with: .color(.init(nsColor: .windowBackgroundColor)), lineWidth: 1.5)
-            }
-        }
     }
 }
 
@@ -219,12 +281,13 @@ struct TimeScale: View {
     var body: some View {
         GeometryReader { geo in
             let w = max(0, geo.size.width - 47)
-            ForEach(0..<5, id: \.self) { i in
-                let t = timeline.start.addingTimeInterval(Double(i) * timeline.duration / 4)
+            let divisions = w < 320 ? 2 : 4
+            ForEach(0...divisions, id: \.self) { i in
+                let t = timeline.start.addingTimeInterval(Double(i) * timeline.duration / Double(divisions))
                 Text(t.formatted(timeline.duration <= 360 ? .dateTime.hour().minute().second() : .dateTime.hour().minute()))
                     .font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.secondary)
                     .fixedSize()
-                    .position(x: 38 + w * CGFloat(i) / 4 + (i == 0 ? 13 : i == 4 ? -25 : 0), y: 7)
+                    .position(x: 38 + w * CGFloat(i) / CGFloat(divisions) + (i == 0 ? 13 : i == divisions ? -19 : 0), y: 7)
             }
         }.frame(height: 15)
     }
