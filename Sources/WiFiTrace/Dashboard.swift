@@ -331,7 +331,7 @@ struct Dashboard: View {
                 Button("Clear history…", role: .destructive) { monitor.clear() }
                     .disabled(!monitor.ready || monitor.clearing || monitor.reviewName != nil)
                 Divider()
-                Button("Quit WiFiTrace") { NSApp.terminate(nil) }
+                Button("Quit WiFiTrace") { monitor.quitApplication() }
             } label: { Image(systemName: "ellipsis.circle").font(.system(size: 17)) }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .help("Export, settings and quit").accessibilityLabel("Options")

@@ -4,13 +4,14 @@ struct RangeComparisonView: View {
     let details: IntervalDetails
     let level: Int
     let back: (Date) -> Void
-    @Environment(\.dismiss) private var dismiss
+    let dismiss: DismissAction
     @State private var split: RangeComparison.Split
     @State private var result: RangeComparison?
 
-    init(details: IntervalDetails, level: Int, initial: Date, back: @escaping (Date) -> Void) {
+    init(details: IntervalDetails, level: Int, initial: Date, dismiss: DismissAction, back: @escaping (Date) -> Void) {
         self.details = details
         self.level = level
+        self.dismiss = dismiss
         self.back = back
         _split = State(initialValue: RangeComparison.Split(details.selection, at: initial))
     }
@@ -57,7 +58,7 @@ struct RangeComparisonView: View {
             }
         }
         .lineLimit(1).minimumScaleFactor(0.85)
-        .padding(17).frame(width: 788, height: 610)
+        .padding(17)
         .task(id: split) {
             let details = details, point = split
             let comparison = await Task.detached(priority: .userInitiated) {

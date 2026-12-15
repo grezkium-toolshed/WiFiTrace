@@ -2,15 +2,24 @@
 
 **What changed when my Wi-Fi slowed down?** WiFiTrace is a native Mac menu bar app that puts Wi-Fi noise, signal and router replies on the same timeline. Drag across a graph to compare readings before and after a change, or click a spike for the surrounding 15 seconds.
 
-[MIT license](LICENSE) · macOS 14 or later · Swift 6 · No third-party dependencies
+[**Download WiFiTrace 1.4.1 for Mac (.dmg)**](https://github.com/grezkium-toolshed/WiFiTrace/releases/download/v1.4.1/WiFiTrace-1.4.1.dmg) · [SHA-256 checksum](https://github.com/grezkium-toolshed/WiFiTrace/releases/download/v1.4.1/WiFiTrace-1.4.1.dmg.sha256) · [Release notes](https://github.com/grezkium-toolshed/WiFiTrace/releases/tag/v1.4.1)
 
-![The All graphs dashboard shows two drops in signal clarity, one during weak signal and one during high noise](Docs/all-graphs.png)
+macOS 14 or later · Apple silicon and Intel · [MIT license](LICENSE)
 
-*All screenshots use synthetic readings.* Follow the two red dips in **Signal clarity (SNR)**. During the first, signal strength drops while noise stays low. During the second, noise rises while the signal stays strong. The router takes longer to reply both times.
+## Install WiFiTrace
 
-## Try it on a Mac
+1. If WiFiTrace is already running, right-click its menu bar icon and choose **Quit WiFiTrace**. Closing the dashboard leaves the recorder running.
+2. Open the downloaded disk image and drag **WiFiTrace** to **Applications**.
+3. Eject the disk image and open **WiFiTrace** from **Applications**. The dashboard opens on **All graphs** with live readings.
 
-Build from source with Xcode and Swift 6. Quit any running copy before rebuilding its app bundle.
+The download is signed with Developer ID and notarized by Apple. WiFiTrace runs without an account, login item or privileged helper.
+
+WiFiTrace checks the local Wi-Fi router every two seconds when a suitable IPv4 route is available. If macOS asks for [Local Network access](https://support.apple.com/guide/mac-help/control-access-to-your-local-network-on-mac-mchla4f49138/mac), this is what the check is for. You can turn off **… → Measure router delay** and keep the signal and noise graphs. Ethernet, a VPN or an IPv6-only network can leave router timing unavailable.
+
+<details>
+<summary>Advanced users · Build from source</summary>
+
+Use Xcode with Swift 6. The app has no third-party dependencies. Quit any running copy before rebuilding its app bundle.
 
 ```sh
 swift test --jobs 4
@@ -18,9 +27,23 @@ swift test --jobs 4
 open dist/WiFiTrace.app
 ```
 
-This creates a locally signed app. There is no login item, account or privileged helper. See [building a disk image](Docs/Distribution.md) for a universal Mac build and the steps for public distribution.
+This creates a locally signed app. See [building a disk image](Docs/Distribution.md) for a universal Mac build and distribution instructions.
 
-On first launch, WiFiTrace checks the local Wi-Fi router every two seconds when a suitable IPv4 route is available. If macOS asks for [Local Network access](https://support.apple.com/guide/mac-help/control-access-to-your-local-network-on-mac-mchla4f49138/mac), this is what the check is for. You can turn off **… → Measure router delay** and keep the signal and noise graphs. Ethernet, a VPN or an IPv6-only network can leave router timing unavailable.
+</details>
+
+## Why I built WiFiTrace
+
+I was trying to figure out why my Teams calls kept breaking up at home. Was the signal weak? Was my Mac switching between mesh access points? Did the router need an update?
+
+Then I unplugged the HDMI cable. The Wi-Fi noise dropped.
+
+A tug on the cable had bent the connection months earlier, but the monitor still worked. Switching to another HDMI port on the same monitor made the Wi-Fi steadier. I couldn’t tell whether the cable or the port was responsible, but I finally had a change I could repeat.
+
+That’s why you can drag across a graph and compare the readings on either side of a change. Try it the next time you unplug a cable, move a dock or close a door.
+
+![The All graphs dashboard shows two drops in signal clarity, one during weak signal and one during high noise](Docs/all-graphs.png)
+
+*All screenshots use synthetic readings.* Follow the two red dips in **Signal clarity (SNR)**. During the first, signal strength drops while noise stays low. During the second, noise rises while the signal stays strong. The router takes longer to reply both times.
 
 ## Find the moment a call stuttered
 

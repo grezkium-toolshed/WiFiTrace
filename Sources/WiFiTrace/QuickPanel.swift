@@ -92,7 +92,7 @@ struct QuickPanel: View {
                 Divider()
                 SupportLink()
                 Divider()
-                Button("Quit WiFiTrace") { NSApp.terminate(nil) }
+                Button("Quit WiFiTrace") { monitor.quitApplication() }
             } label: { Image(systemName: "gearshape") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .accessibilityLabel("Menu bar settings").help("Menu bar and sampling settings")

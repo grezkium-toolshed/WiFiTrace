@@ -5,7 +5,7 @@ struct MomentInspector: View {
     let time: Date
     var interval: IntervalDetails? = nil
     let reveal: (Date) -> Void
-    @Environment(\.dismiss) private var dismiss
+    let dismiss: DismissAction
     @State private var anchor: Date?
     @State private var comparingAt: Date?
     @State private var selection: Date?
@@ -24,7 +24,7 @@ struct MomentInspector: View {
 
     @ViewBuilder var body: some View {
         if let details, let comparingAt {
-            RangeComparisonView(details: details, level: monitor.level, initial: comparingAt) { date in
+            RangeComparisonView(details: details, level: monitor.level, initial: comparingAt, dismiss: dismiss) { date in
                 pick(date)
                 self.comparingAt = nil
             }
@@ -182,7 +182,7 @@ struct MomentInspector: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
-        .padding(17).frame(width: 788, height: interval == nil ? 546 : 610)
+        .padding(17)
         .onExitCommand { dismiss() }
     }
 
@@ -294,12 +294,16 @@ struct MomentInspector: View {
         if leaders.isEmpty {
             note("No process readings at this point.")
         } else {
-            ForEach(Array(leaders.enumerated()), id: \.offset) { _, process in
-                HStack {
-                    Text(process.name).lineLimit(2)
-                    Spacer()
-                    Text("\(Int(process.percent.rounded()))%").monospacedDigit()
-                }.font(.callout)
+            // CPU ranks and activity events both use integer IDs. Give the
+            // short list of ranks its own parent in the scrolling list.
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(Array(leaders.enumerated()), id: \.offset) { _, process in
+                    HStack {
+                        Text(process.name).lineLimit(2)
+                        Spacer()
+                        Text("\(Int(process.percent.rounded()))%").monospacedDigit()
+                    }.font(.callout)
+                }
             }
             note("100% is one CPU core. The busiest process can change at each sample.")
         }

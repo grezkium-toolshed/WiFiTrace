@@ -28,6 +28,7 @@ final class Monitor {
         didSet { defaults.set(directDashboard, forKey: "directDashboard"); statusChanged?() }
     }
     @ObservationIgnored var showPanel: (() -> Void)?
+    @ObservationIgnored var quitApplication: () -> Void = { NSApp.terminate(nil) }
     var checkLogs: Bool {
         get { audit.enabled }
         set { audit.enabled = newValue && recordActivity && probeEnabled }

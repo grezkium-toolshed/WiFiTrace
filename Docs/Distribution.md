@@ -36,3 +36,13 @@ Keep signing identities, notarization credentials and build artifacts outside Gi
 6. Preserve the existing bundle identifier across upgrades. Test a saved activity opt-out and a missing preference with previously recorded activity. Neither should start recording new names. Check sleep and wake, the menu bar, a real display or marker split, CSV review and quitting. Publish only the reviewed version, checksum and release notes.
 
 The scripts perform no Developer ID signing, credential setup, notarization, upload or publication.
+
+## Check the menu bar and inspector
+
+Launch with a narrow dashboard, then repeat with a wide dashboard and an external screen if available. Confirm that the menu bar reading appears, updates and opens Quick View. Right-click it to check the controls.
+
+Switch sections in Quick View, close it and reopen it. Check that the selected section stays the same. Quit with Quick View open, then repeat with it closed. Confirm that the process exits without a popover warning.
+
+Open a graph point, then drag across a range with several events. Scroll the readings, switch to **Compare**, move the split and go back. Check **Inspect 15 seconds**, **Back to range**, **Show on chart**, Escape and **Done**. Confirm that live readings continue and the selected range survives navigation.
+
+In a synthetic range with three CPU leaders and an app launch among the first three events, switch between **Readings**, **Apps** and **Devices**. Check that the CPU rows and launch event remain distinct and that clicking the event selects its time. Review Console for a recursive layout warning, an AttributeGraph cycle or duplicate row IDs. Keep real readings and diagnostic logs local.

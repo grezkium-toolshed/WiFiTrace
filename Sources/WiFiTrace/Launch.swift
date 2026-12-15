@@ -3,10 +3,11 @@ import SwiftUI
 
 @main @MainActor
 final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private static let configureMenuBar = Notification.Name("WiFiTrace.configureMenuBar")
     private let monitor = Monitor()
     private var statusItem: NSStatusItem!
     private var window: NSWindow!
-    private let panel = NSPopover()
+    private var panel: NSPopover?
     private var didLaunch = false
 
     static func main() {
@@ -19,6 +20,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         makeMenu()
+        monitor.quitApplication = { [weak self] in self?.quit() }
         let view = NSHostingView(rootView: Dashboard(monitor: monitor))
         view.sizingOptions = []
         let frame = NSRect(x: 0, y: 0, width: 844, height: 690)
@@ -33,23 +35,28 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.setFrameAutosaveName("WiFiTraceWorkspace")
         window.delegate = self
         monitor.window = window
+        // AppKit can lay out several menu bars at launch. Asking for the button
+        // during placement can trigger another layout pass on the same view.
+        NotificationCenter.default.addObserver(self, selector: #selector(statusBarResized),
+                                               name: NSWindow.didResizeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(configureStatusButton),
+                                               name: Self.configureMenuBar, object: self)
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let button = statusItem.button {
-            button.target = self
-            button.action = #selector(menuBarClick)
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-            button.imagePosition = .imageLeading
+        // A hidden menu bar may never post a resize. The observer is one-shot.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self else { return }
+            NotificationCenter.default.post(name: Self.configureMenuBar, object: self)
         }
-        monitor.statusChanged = { [weak self] in self?.updateStatus() }
+        let panel = NSPopover()
         panel.behavior = .transient
+        // A pending popover animation can keep its window alive through Quit.
+        panel.animates = false
         panel.contentViewController = NSHostingController(rootView: QuickPanel(monitor: monitor) { [weak self] module, pane in
             guard let self else { return }
-            panel.performClose(nil)
             showWindow()
             monitor.openFromPanel(module, pane: pane)
         })
-        monitor.showPanel = { [weak self] in self?.togglePanel() }
+        self.panel = panel
         let nc = NSWorkspace.shared.notificationCenter
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
             nc.addObserver(self, selector: #selector(sleeping), name: event, object: nil)
@@ -57,10 +64,30 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         for event in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
             nc.addObserver(self, selector: #selector(awake), name: event, object: nil)
         }
-        updateStatus()
         monitor.start()
         didLaunch = true
         openDashboard()
+    }
+
+    @objc private func statusBarResized(_ notification: Notification) {
+        guard let bar = notification.object as? NSWindow, bar.level == .statusBar,
+              bar.frame.height > 0 else { return }
+        NotificationQueue.default.enqueue(Notification(name: Self.configureMenuBar, object: self),
+                                          postingStyle: .whenIdle)
+    }
+
+    @objc private func configureStatusButton(_ notification: Notification) {
+        guard let button = statusItem.button else { return }
+        NotificationCenter.default.removeObserver(self, name: Self.configureMenuBar, object: self)
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: nil)
+        button.target = self
+        button.action = #selector(menuBarClick)
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        button.imagePosition = .imageLeading
+        monitor.statusChanged = { [weak self] in self?.updateStatus() }
+        monitor.showPanel = { [weak self] in self?.togglePanel() }
+        updateStatus()
     }
 
     func windowWillClose(_ notification: Notification) { monitor.visible = false }
@@ -78,7 +105,12 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func mark() { if monitor.reviewName == nil { monitor.mark() } }
     @objc private func exportCSV() { showWindow(); monitor.export() }
     @objc private func toggleProbes() { monitor.probeEnabled.toggle() }
-    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func quit() {
+        panel?.close()
+        panel = nil
+        // Let AppKit finish closing its own window before application teardown.
+        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
+    }
     @objc private func investigateApps() { investigate(.apps) }
     @objc private func investigateTimings() { investigate(.timings) }
 
@@ -94,7 +126,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func showWindow() {
-        if panel.isShown { panel.performClose(nil) }
+        panel?.performClose(nil)
         monitor.visible = true
         if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
@@ -102,15 +134,17 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func togglePanel() {
-        guard let button = statusItem.button else { return }
+        guard let panel, let button = statusItem.button else { return }
         if panel.isShown { panel.performClose(nil); return }
         panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        panel.contentViewController?.view.window?.makeKey()
+        if let popoverWindow = panel.contentViewController?.view.window, popoverWindow.canBecomeKey {
+            popoverWindow.makeKey()
+        }
     }
 
     @objc private func menuBarClick() {
         if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
-            if panel.isShown { panel.performClose(nil) }
+            panel?.performClose(nil)
             let menu = NSMenu()
             menu.autoenablesItems = false
             menu.addItem(item("Open Dashboard", #selector(openDashboard)))

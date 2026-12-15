@@ -7,13 +7,16 @@ struct InspectionSheet: View {
     @State private var details: IntervalDetails?
     @Environment(\.dismiss) private var dismiss
 
-    @ViewBuilder var body: some View {
+    var body: some View {
+        content.frame(width: 788, height: target.selection == nil ? 546 : 610)
+    }
+
+    @ViewBuilder private var content: some View {
         if let selection = target.selection, details == nil {
             VStack(spacing: 14) {
                 ProgressView("Reading the selected interval…")
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            .frame(width: 788, height: 610)
             .task {
                 let rows = monitor.inspectionRows(in: selection.window)
                 let result = await Task.detached(priority: .userInitiated) {
@@ -22,8 +25,25 @@ struct InspectionSheet: View {
                 if !Task.isCancelled { details = result }
             }
         } else {
-            MomentInspector(monitor: monitor, time: target.id, interval: details, reveal: reveal)
+            InspectorHost(content: MomentInspector(monitor: monitor, time: target.id, interval: details,
+                                                   reveal: reveal, dismiss: dismiss))
         }
+    }
+}
+
+// Keep the sheet's size independent of the lazy rows and plots it presents.
+// The outer sheet owns dismissal, including when the comparison is visible.
+private struct InspectorHost: NSViewControllerRepresentable {
+    let content: MomentInspector
+
+    func makeNSViewController(context: Context) -> NSHostingController<MomentInspector> {
+        let controller = NSHostingController(rootView: content)
+        controller.sizingOptions = []
+        return controller
+    }
+
+    func updateNSViewController(_ controller: NSHostingController<MomentInspector>, context: Context) {
+        controller.rootView = content
     }
 }
 
