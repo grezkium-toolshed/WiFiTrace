@@ -16,9 +16,11 @@ enum Span: Int, CaseIterable, Identifiable {
 struct Summary: Sendable {
     let count: Int
     let medianNoise: Double?
+    let medianReply: Double?
     let p95: Double?
     let timeoutCount: Int
     let attempts: Int
+    var replyCount: Int { attempts - timeoutCount }
     let noiseCount: Int
 
     init(_ samples: [Sample]) {
@@ -27,12 +29,13 @@ struct Summary: Sendable {
         let replies = samples.compactMap { $0.usableProbe ? $0.latency : nil }.sorted()
         noiseCount = noise.count
         medianNoise = Self.percentile(noise, fraction: 0.5)
+        medianReply = Self.percentile(replies, fraction: 0.5)
         p95 = Self.percentile(replies, fraction: 0.95)
         timeoutCount = samples.reduce(0) { $0 + ($1.usableProbe && $1.probe == .timeout ? 1 : 0) }
         attempts = replies.count + timeoutCount
     }
 
-    private static func percentile(_ sorted: [Double], fraction: Double) -> Double? {
+    static func percentile(_ sorted: [Double], fraction: Double) -> Double? {
         guard !sorted.isEmpty else { return nil }
         let position = Double(sorted.count - 1) * fraction
         let lower = Int(position)

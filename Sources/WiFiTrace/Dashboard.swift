@@ -46,9 +46,17 @@ struct Dashboard: View {
                 }
             }
         }
+        .id(monitor.sourceID)
+        .disabled(monitor.loadingRecording)
         .onChange(of: monitor.span) { clearIfOutside() }
         .onChange(of: monitor.inspectingUntil) { clearIfOutside() }
-        .onChange(of: monitor.reviewName) { clearCursor() }
+        .onChange(of: monitor.sourceID) {
+            clearCursor()
+            brush = nil
+            comparing = false
+            summaryText = nil
+            showEvents = false
+        }
         .onChange(of: monitor.inspection?.id) { _, time in
             if let time, monitor.investigation == nil {
                 if monitor.inspection?.selection == nil { selected = time }
@@ -127,8 +135,7 @@ struct Dashboard: View {
         .dropDestination(for: URL.self) { urls, _ in
             guard monitor.investigation == nil, let url = urls.first,
                   url.isFileURL, url.pathExtension.lowercased() == "csv" else { return false }
-            monitor.review(url)
-            return true
+            return monitor.review(url) != nil
         }
         .onExitCommand {
             if brush != nil { brush = nil } else { clearCursor() }
@@ -203,7 +210,7 @@ struct Dashboard: View {
             HStack {
                 Text("Click for 15 seconds or drag to select a range.")
                 Spacer()
-                Toggle("Record app and device activity", isOn: $monitor.recordActivity)
+                Toggle("Record app, process and device activity", isOn: $monitor.recordActivity)
                     .help("Add process names, CPU and device events to local history.")
             }.font(.caption).foregroundStyle(.secondary).padding(.top, 5)
         }
@@ -304,7 +311,7 @@ struct Dashboard: View {
                 Button("Open WiFiTrace CSV…") { monitor.openRecording() }
                     .disabled(monitor.loadingRecording)
                 Button("Export this range as CSV…") { monitor.export() }
-                    .disabled(trace.rows.isEmpty)
+                    .disabled(!monitor.canExport)
                 Divider()
                 Button("Quick View") { monitor.showPanel?() }
                 MenuPreferences(monitor: monitor)
@@ -537,7 +544,7 @@ struct Dashboard: View {
                     HStack {
                         Text("Process and device recording is off.").foregroundStyle(.secondary)
                         Spacer()
-                        Button("Enable local activity") { monitor.recordActivity = true }
+                        Button("Record apps, processes and devices") { monitor.recordActivity = true }
                             .controlSize(.small)
                             .help("Record app and process names, CPU use and device changes on this Mac.")
                     }
@@ -609,7 +616,7 @@ struct Dashboard: View {
             Button("Open CSV…") { monitor.openRecording() }.controlSize(.small)
                 .disabled(monitor.loadingRecording)
             Button("Export CSV…") { monitor.export() }.controlSize(.small)
-                .disabled(trace.rows.isEmpty)
+                .disabled(!monitor.canExport)
         }.font(.caption).foregroundStyle(.secondary)
     }
 

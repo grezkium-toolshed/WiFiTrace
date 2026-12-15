@@ -7,6 +7,7 @@ struct MomentInspector: View {
     let reveal: (Date) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var anchor: Date?
+    @State private var comparingAt: Date?
     @State private var selection: Date?
     @State private var hover: Date?
     @State private var pane = Pane.events
@@ -21,7 +22,18 @@ struct MomentInspector: View {
     private var cursor: Date { hover ?? selected }
     private var local: Bool { monitor.reviewName == nil }
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if let details, let comparingAt {
+            RangeComparisonView(details: details, level: monitor.level, initial: comparingAt) { date in
+                pick(date)
+                self.comparingAt = nil
+            }
+        } else {
+            inspector
+        }
+    }
+
+    private var inspector: some View {
         // A point stays live while a dragged interval is a fixed snapshot.
         let _ = local && details == nil ? monitor.latest?.time : nil
         let evidence = details?.evidence ?? monitor.moment(at: center)
@@ -32,7 +44,7 @@ struct MomentInspector: View {
         let waiting = details == nil && local && monitor.running && (range?.upperBound ?? .distantPast) < evidence.end
         let activityCount = details?.activityCount ?? evidence.samples.lazy.filter { $0.activity != nil }.count
 
-        VStack(alignment: .leading, spacing: 11) {
+        return VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 8) {
                 if let details {
                     let span = details.selection
@@ -136,7 +148,7 @@ struct MomentInspector: View {
                     } else if activityCount < evidence.samples.count {
                         note("App and device data covers \(activityCount) of \(evidence.samples.count) readings.")
                         if !monitor.recordActivity {
-                            Toggle("Record future app and device activity", isOn: $monitor.recordActivity)
+                            Toggle("Record app, process and device activity", isOn: $monitor.recordActivity)
                                 .controlSize(.small).font(.caption)
                         }
                     }
@@ -148,10 +160,16 @@ struct MomentInspector: View {
                     FlagTimeButton(flags: monitor.flags, moment: selected)
                 }
                 ReadingKey()
-                Text("Click to align").font(.caption).foregroundStyle(.secondary)
-                    .help("Select an event or graph point to align the readings.")
+                if details == nil {
+                    Text("Click to align").font(.caption).foregroundStyle(.secondary)
+                        .help("Select an event or graph point to align the readings.")
+                }
                 Spacer(minLength: 4)
-                if details != nil {
+                if let details {
+                    Button { comparingAt = details.suggestedSplit(at: selection) } label: {
+                        Label("Compare", systemImage: "arrow.left.arrow.right")
+                    }
+                    .help("Compare before and after a change within the selected range")
                     Button("Inspect 15 seconds") { move(0, from: selected) }
                         .disabled(range == nil)
                 } else {
@@ -238,7 +256,12 @@ struct MomentInspector: View {
                                 in: RoundedRectangle(cornerRadius: 7))
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)
-                if event.isPeripheral {
+                if details != nil, event.isPeripheral || event.kind == .marker {
+                    Button { comparingAt = event.time } label: { Image(systemName: "arrow.left.arrow.right") }
+                        .buttonStyle(.borderless)
+                        .help("Compare before and after this event in the selected range")
+                        .accessibilityLabel("Compare before and after \(event.title)")
+                } else if event.isPeripheral {
                     CompareChangeButton(monitor: monitor, time: event.time)
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
                 } else if local, let app = event.app {

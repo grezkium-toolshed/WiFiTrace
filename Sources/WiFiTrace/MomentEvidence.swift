@@ -10,6 +10,7 @@ struct MomentEvidence: Sendable {
         let symbol: String
         let app: String?
         let isPeripheral: Bool
+        let kind: ActivityEvent.Kind?
     }
 
     let center: Date
@@ -45,10 +46,11 @@ struct MomentEvidence: Sendable {
         }
 
         var observed = [Event]()
-        func add(_ time: Date, _ title: String, _ symbol: String, app: String? = nil, device: Bool = false) {
+        func add(_ time: Date, _ title: String, _ symbol: String, app: String? = nil,
+                 change: ActivityEvent? = nil) {
             guard window.contains(time) else { return }
             observed.append(Event(id: observed.count, time: time, title: title, symbol: symbol,
-                                  app: app, isPeripheral: device))
+                                  app: app, isPeripheral: change?.isPeripheral ?? false, kind: change?.kind))
         }
 
         // RequestMatcher admits requests up to 90 seconds old. ScanAudit saves
@@ -73,7 +75,7 @@ struct MomentEvidence: Sendable {
                     if title.isEmpty { title = "Wi-Fi connected" }
                 default: break
                 }
-                add(change.time, title, change.symbol, app: app, device: change.isPeripheral)
+                add(change.time, title, change.symbol, app: app, change: change)
             }
             for process in evidence?.starts ?? [] where window.contains(process.time) {
                 add(process.time, "\(process.label) started", "app.dashed", app: process.parent ?? process.name)

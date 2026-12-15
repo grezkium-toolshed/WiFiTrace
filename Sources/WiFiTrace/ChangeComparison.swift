@@ -17,11 +17,16 @@ struct ChangeComparison: Sendable {
         let medianSignal: Double?
         let clarityCount: Int
         let medianClarity: Double?
+        let slowReplies: Int
         let incomplete: Bool
 
         init(_ rows: [Sample], in range: Range<Date>) {
-            let samples = rows.filter { range.contains($0.time) }
+            self.init(samples: rows.filter { range.contains($0.time) }, start: range.lowerBound, end: range.upperBound)
+        }
+
+        init(samples: [Sample], start: Date, end: Date) {
             summary = Summary(samples)
+            slowReplies = samples.count(where: \.elevatedReply)
             let signals = samples.compactMap(\.radio.validSignal)
             let clarity = samples.compactMap(\.radio.clarity)
             signalCount = signals.count
@@ -30,8 +35,8 @@ struct ChangeComparison: Sendable {
             medianClarity = Self.median(clarity)
             // Allow normal two-second sampling jitter at either edge.
             incomplete = samples.isEmpty ||
-                (samples.first?.time ?? .distantFuture).timeIntervalSince(range.lowerBound) > 3.5 ||
-                range.upperBound.timeIntervalSince(samples.last?.time ?? .distantPast) > 3.5 ||
+                (samples.first?.time ?? .distantFuture).timeIntervalSince(start) > 3.5 ||
+                end.timeIntervalSince(samples.last?.time ?? .distantPast) > 3.5 ||
                 zip(samples, samples.dropFirst()).contains { $1.time.timeIntervalSince($0.time) >= 5.5 }
         }
 
@@ -87,15 +92,21 @@ struct ChangeComparison: Sendable {
         endedEarly = (rows.last?.time ?? .distantPast) < finish
 
         // Look through the skipped transition too. A reconnect during a swap matters.
-        let first = span.first?.radio
-        wifiChanged = span.contains { sample in
-            let radio = sample.radio
-            return radio.state != first?.state || radio.channel != first?.channel ||
-                radio.band != first?.band || radio.width != first?.width
-        } || rows.contains {
+        wifiChanged = Self.linkVaried(in: span) || rows.contains {
             // A handoff near a boundary may arrive in the next sample.
             $0.activity?.evidence?.handoffs?.contains(where: range.contains) == true
         }
         anotherChange = choices.contains { $0.id != anchor.id && range.contains($0.id) }
+    }
+
+    // Different readings on either side of a gap are a reason for caution,
+    // even when we cannot place a transition at any particular instant.
+    static func linkVaried(in rows: [Sample]) -> Bool {
+        guard let first = rows.first?.radio else { return false }
+        return rows.dropFirst().contains { sample in
+            let radio = sample.radio
+            return radio.state != first.state || radio.channel != first.channel ||
+                radio.band != first.band || radio.width != first.width
+        }
     }
 }

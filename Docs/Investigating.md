@@ -35,6 +35,18 @@ The inspector takes a snapshot of the selected interval. It includes readings an
 
 Use **Events**, **Apps**, **Devices** and **Readings** to check what changed. Select **Inspect 15 seconds** to examine an individual point, then **Back to range** to return. Reopen the range to include events that arrived late. Quick View supports the same gestures on its live graphs. When a CSV review is open, its own dashboard stays separate from Quick View’s live readings.
 
+### Compare within the selected range
+
+Select **Compare** at the bottom of the range inspector. If you already clicked a graph point, reading or event, the split follows that choice. Otherwise WiFiTrace looks first for a manual marker, then a display change, then another device change. Within each group it uses the one closest to the middle. With no matching event it starts in the middle.
+
+- Use **Split at** to choose a change or the midpoint. Click the graph or use the arrows to adjust by individual readings. The two-way arrow beside a marker or device event compares that exact time. Several changes can share a timestamp.
+- The blue bar marks **Before** and the purple bar marks **After** in this view. The graph keeps its normal quality colors. The table uses only samples inside your original selection. A sample exactly at the split belongs to **After**. **Skip 10 s on each side** excludes the transition from ten seconds before the split up to, but excluding, ten seconds after it. The unshaded gap shows what was omitted. The option turns off if either side is ten seconds or shorter.
+- Compare typical values and the number of readings behind them. Parentheses show how many values were available when some are missing. A dash means no value. A change needs at least two valid readings on each side. Signal and noise are measured in dBm, and their differences in dB. Clarity is calculated for each paired reading before taking the median.
+- Router delay uses successful replies. The slow-reply percentage counts replies that took at least 100 ms. The timeout percentage counts unanswered checks out of replies plus timeouts. Disabled and unavailable checks are excluded. Compare both percentages, especially when the two periods differ in length.
+- For link rate, traffic or CPU, the table also includes the graph you dragged on. A different process can top the CPU list in each sample.
+
+**Back to range** keeps the split selected. Review **Events** for concurrent changes or gaps, including a possible Wi-Fi handoff. If a cable swap left the display mode unchanged, click **Mark** when you make the swap. Repeat a test with the Mac in place and the workload held steady. A single comparison cannot identify the physical cause.
+
 ### Inspect one point
 
 Click a chart to open a 15-second window. Each side covers 7.5 seconds and the selected instant belongs to the second half for app comparisons. A click on a dense graph picks a measurement near the clicked height, which keeps short spikes reachable when a graph column holds many samples. Select an event to align the graphs with its timestamp. A reading can be up to 3.5 seconds away. The footer shows the actual sample time. A late log result keeps its original event time.
@@ -43,7 +55,7 @@ Click a chart to open a 15-second window. Each side covers 7.5 seconds and the s
 
 **Center here** moves the window to the selection. The arrows move 15 seconds at a time. **Show on chart** returns to the selected point in a five-minute range. **Done** returns to the previous view. A partial window means the recording ends early, starts late or has an internal gap. Live windows can fill in as the next few samples arrive.
 
-The purple bar under the noise graph means an external display was active. Purple lines mark a change of display or Wi-Fi state. Blue dots indicate activity, orange marks are manual markers and red triangles show unanswered router checks. Move the dashed noise guide under **… → Noise guide**. Labels use the same fixed scale in every recording so that changing a personal guide never rewrites the interpretation.
+On the dashboard and in the inspector, the purple bar under the noise graph means an external display was active. Purple lines mark a change of display or Wi-Fi state. Blue dots indicate activity, orange marks are manual markers and red triangles show unanswered router checks. Move the dashed noise guide under **… → Noise guide**. Labels use the same fixed scale in every recording so that changing a personal guide never rewrites the interpretation.
 
 ### Reading guides
 
@@ -76,7 +88,7 @@ Use **Clues → Compare before and after** to compare a marker or a device chang
 
 *Synthetic example. The display and USB hub changed together. Either could be worth testing separately.*
 
-The comparison skips the ten seconds immediately before and after the change. It flags gaps, other device changes or markers and detected changes of Wi-Fi state, channel or access point. The Overview table groups connected samples across the selected range by active display. A different location, background transfer or unobserved mesh switch can affect either comparison.
+These fixed windows always skip the ten seconds immediately before and after the change. They flag gaps, other device changes or markers and detected changes of Wi-Fi state, channel or access point. The Overview table groups connected samples across the selected range by active display. A different location, background transfer or unobserved mesh switch can affect either comparison.
 
 **Typical** means the median. **95% within** estimates how quickly 95 out of 100 successful replies arrived. Timeouts count separately. A short sample can make this estimate unstable.
 

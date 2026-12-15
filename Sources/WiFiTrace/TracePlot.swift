@@ -49,9 +49,25 @@ struct TracePlot: View {
     var missing: String?
     var actions: Actions?
     var ranges: RangeActions?
+    var comparison: RangeComparison.Split?
     @State private var pointedTime: Date?
     private var gutter: CGFloat { compact ? 3 : 38 }
     private var trailing: CGFloat { compact ? 4 : 9 }
+
+    private func splitBands(_ split: RangeComparison.Split, width: CGFloat) -> some View {
+        Canvas { context, size in
+            let h = max(1, size.height - 14)
+            for (start, end, color) in [(timeline.start, split.beforeEnd, TraceInk.delay),
+                                        (split.afterStart, timeline.end, Color.purple)] {
+                let x = gutter + width * start.timeIntervalSince(timeline.start) / timeline.duration
+                let w = width * end.timeIntervalSince(start) / timeline.duration
+                context.fill(Path(CGRect(x: x, y: 7, width: w, height: h)), with: .color(color.opacity(0.08)))
+                context.fill(Path(CGRect(x: x, y: h + 10, width: w, height: 3)), with: .color(color))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 
     private var hasData: Bool {
         timeline.rows.contains { kind.value($0) != nil || (kind == .router && $0.usableProbe && $0.probe == .timeout) }
@@ -64,6 +80,7 @@ struct TracePlot: View {
             let a = lhs.plot, b = rhs.plot
             return a.timeline.revision == b.timeline.revision && a.kind == b.kind &&
                 a.level == b.level && a.compact == b.compact && a.missing == b.missing &&
+                (a.comparison == nil) == (b.comparison == nil) &&
                 (a.cursor == nil) == (b.cursor == nil)
         }
 
@@ -96,6 +113,9 @@ struct TracePlot: View {
                                             heightFraction: fraction, kind: kind)
             }
             ZStack {
+                if let comparison {
+                    splitBands(comparison, width: width)
+                }
                 Series(plot: self).equatable()
                 if let cursor, cursor >= timeline.start && cursor <= timeline.end {
                     Canvas { context, size in
@@ -335,7 +355,8 @@ struct TracePlot: View {
         graphics.stroke(stroke, with: line, style: StrokeStyle(lineWidth: 1.85, lineCap: .round, lineJoin: .round))
         graphics.fill(loneDots, with: line)
         graphics.fill(lost, with: .color(TraceInk.poor))
-        if kind == .noise && !compact { graphics.fill(strip, with: .color(.purple.opacity(0.7))) }
+        // The split view reserves the bottom strip for the two periods.
+        if kind == .noise && !compact && comparison == nil { graphics.fill(strip, with: .color(.purple.opacity(0.7))) }
         for event in timeline.events where !event.isTimeout && !compact {
             let xpos = x(event.time)
             if event.isActivity {

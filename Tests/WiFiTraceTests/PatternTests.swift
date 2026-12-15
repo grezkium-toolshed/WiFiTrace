@@ -174,6 +174,81 @@ final class PatternTests: XCTestCase {
         XCTAssertTrue(schedule.summary(includeNames: true).contains("Service → Reader"))
     }
 
+    @MainActor
+    func testNamedHistoryCannotEnableRecordingAfterPreferenceReset() async throws {
+        let suite = "WiFiTraceTest-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let archive = History(directory: directory)
+        var old = Sample(time: Date().addingTimeInterval(-30), radio: Radio(state: .connected),
+                         displays: nil, gateway: .disabled)
+        old.activity = Activity(events: [.init(time: old.time, kind: .launch, name: "Reader")],
+                                workload: nil, power: nil)
+        try await archive.append(old)
+        let monitor = Monitor(defaults: defaults, archive: archive)
+        monitor.sleep(true) // Restore without starting any live sensors.
+        await monitor.start().value
+        XCTAssertTrue(monitor.ready)
+        XCTAssertFalse(monitor.running)
+        XCTAssertEqual(monitor.snapshot().first?.activity?.events.first?.name, "Reader")
+        XCTAssertFalse(monitor.recordActivity)
+        XCTAssertTrue(monitor.trafficEnabled)
+        monitor.recordActivity = true
+        XCTAssertTrue(Monitor(defaults: defaults, archive: archive).recordActivity)
+        monitor.recordActivity = false
+        defaults.removeObject(forKey: "omitTraffic")
+        let optedOut = Monitor(defaults: defaults, archive: archive)
+        optedOut.sleep(true)
+        await optedOut.start().value
+        XCTAssertFalse(optedOut.recordActivity)
+        XCTAssertFalse(optedOut.trafficEnabled)
+        optedOut.trafficEnabled = true
+        let restored = Monitor(defaults: defaults, archive: archive)
+        XCTAssertTrue(restored.trafficEnabled)
+        XCTAssertFalse(restored.recordActivity)
+    }
+
+    @MainActor
+    func testSwitchingRecordingsWithTheSameNameClearsSourceSpecificInvestigation() async throws {
+        let monitor = Monitor()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".csv")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try History.csv(samples(through: 60, includeEvidence: true)).write(to: file, atomically: true, encoding: .utf8)
+        let first = try XCTUnwrap(monitor.review(file))
+        await first.value
+        XCTAssertTrue(monitor.canExport)
+        let source = monitor.sourceID
+        monitor.investigation = .timings
+        monitor.appFocus = "Reader"
+        let replacement = samples(through: 20, includeEvidence: true)
+        try History.csv(replacement).write(to: file, atomically: true, encoding: .utf8)
+        let pending = try XCTUnwrap(monitor.review(file))
+        XCTAssertTrue(monitor.loadingRecording)
+        XCTAssertFalse(monitor.canExport)
+        XCTAssertNil(monitor.review(file))
+        await pending.value
+        XCTAssertNotEqual(monitor.sourceID, source)
+        XCTAssertNil(monitor.investigation)
+        XCTAssertNil(monitor.appFocus)
+        XCTAssertTrue(monitor.canExport)
+        XCTAssertEqual(monitor.snapshot().map(\.time), replacement.map(\.time))
+        XCTAssertTrue(monitor.snapshot().allSatisfy { $0.activity == nil })
+        let current = monitor.sourceID
+        try "damaged".write(to: file, atomically: true, encoding: .utf8)
+        let invalid = try XCTUnwrap(monitor.review(file))
+        await invalid.value
+        XCTAssertNotNil(monitor.failure)
+        XCTAssertEqual(monitor.sourceID, current)
+        XCTAssertEqual(monitor.snapshot().count, replacement.count)
+        monitor.dismissRecording()
+        XCTAssertNotEqual(monitor.sourceID, current)
+        XCTAssertTrue(monitor.snapshot().isEmpty)
+    }
+
     func testSharedCSVAndOlderHistoryProvideNoProcessEvidence() throws {
         let rows = samples(through: 395, timeouts: [60, 120, 180, 240, 300, 360])
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".csv")

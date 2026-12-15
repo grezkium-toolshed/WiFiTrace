@@ -55,6 +55,8 @@ struct IntervalDetails: Sendable {
     let validCount: Int
     let activityCount: Int
     let firstTimeout: Date?
+    let changes: [ChangeComparison.Anchor]
+    let wifiChanged: Bool
 
     init(selection: GraphSelection, rows: [Sample]) {
         self.selection = selection
@@ -64,6 +66,16 @@ struct IntervalDetails: Sendable {
                          fixedRange: true, inspection: evidence.events)
         activityCount = evidence.samples.lazy.filter { $0.activity != nil }.count
         firstTimeout = evidence.samples.first { $0.usableProbe && $0.probe == .timeout }?.time
+        // Keep the original timestamps of delayed observations and group the
+        // devices a dock can add or remove in a single sample.
+        let events = evidence.events.filter { $0.isPeripheral || $0.kind == .marker }
+        changes = Dictionary(grouping: events, by: \.time).map { time, group in
+            let names = group.filter { $0.kind == .marker || $0.kind == .screen } +
+                group.filter { $0.kind != .marker && $0.kind != .screen }
+            return ChangeComparison.Anchor(id: time, changes: names.map(\.title))
+        }.sorted { $0.id < $1.id }
+        wifiChanged = evidence.events.contains { $0.kind == .handoff || $0.kind == .channel } ||
+            ChangeComparison.linkVaried(in: evidence.samples)
         let points = evidence.samples.compactMap { sample -> Point? in
             guard let value = selection.kind.value(sample), value.isFinite else { return nil }
             return Point(time: sample.time, value: value)
@@ -84,5 +96,17 @@ struct IntervalDetails: Sendable {
         default: time = maximum?.time
         }
         return time ?? trace.nearest(to: selection.center)?.time ?? evidence.samples.first?.time ?? selection.center
+    }
+
+    func suggestedSplit(at point: Date?) -> Date {
+        if let point, selection.window.contains(point) { return point }
+        for kind in [ActivityEvent.Kind.marker, .screen] {
+            if let event = evidence.events.filter({ $0.kind == kind }).min(by: {
+                abs($0.time.timeIntervalSince(selection.center)) < abs($1.time.timeIntervalSince(selection.center))
+            }) { return event.time }
+        }
+        return changes.min {
+            abs($0.id.timeIntervalSince(selection.center)) < abs($1.id.timeIntervalSince(selection.center))
+        }?.id ?? selection.center
     }
 }

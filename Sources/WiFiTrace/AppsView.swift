@@ -66,7 +66,7 @@ struct AppsView: View {
                         if leads.isEmpty {
                             if !monitor.recordActivity && !report.hasActivity {
                                 Text("Activity recording is off. Enable it to compare app and helper starts with slowdowns. Process and device names stay on this Mac.")
-                                Button("Enable app and device activity") { monitor.recordActivity = true }
+                                Button("Record apps, processes and devices") { monitor.recordActivity = true }
                             } else if scope == 1 {
                                 Text("No matching flags. Use the flag beside an app to keep it here.")
                             } else if query.isEmpty {

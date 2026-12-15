@@ -12,7 +12,9 @@ WiFiTrace runs locally. The dashboard’s **…** menu and the gear in Quick Vie
 | App, process and device activity | Off | App opens and exits, observed process starts and parents, up to three busy process names and CPU readings, peripheral changes, power source, Wi-Fi result updates and association changes |
 | Check Wi-Fi request log after stalls | Off at each launch | Readable system-wide scan requester labels and event times. Requires activity and router checks. |
 
-Upgrading preserves explicit choices. An active older recording with activity data retains its previous default. A previous activity opt-out also starts traffic measurement off when migrating from a version that grouped these features.
+Upgrading preserves saved choices. If the activity preference is missing, recording of app, process and device names stays off even when history contains those names. Turn it on explicitly under **…** if you want to resume it. A previous activity opt-out also starts traffic measurement off when migrating from a version that grouped these features.
+
+Router checks send a small ICMP echo to the IPv4 gateway on the primary Wi-Fi route. If there is no suitable route, the check is unavailable. Some routers limit or ignore these checks. Missing replies alone cannot tell you whether calls or internet traffic were disrupted. If macOS asks for [Local Network access](https://support.apple.com/guide/mac-help/control-access-to-your-local-network-on-mac-mchla4f49138/mac), the measurements of signal and noise can continue without router checks.
 
 Process sampling considers the current login and root-owned services. A short job can fall between samples. A parent can be unavailable or have a shortened label. The optional scan log uses existing permissions and may be redacted. A Wi-Fi result update alone cannot identify who requested a scan.
 
@@ -23,13 +25,13 @@ Process sampling considers the current login and root-owned services. A short jo
 - Audio changes use transport categories such as HDMI, USB or Bluetooth and changes of the system default input or output. The sampler reads no audio. Two devices of the same type can look identical. An app can use a route different from the system default.
 - Display modes can change without unplugging a cable. A physical cable swap can leave all reported modes unchanged. Use **Mark** for a test the Mac cannot see. Brief changes, unavailable device lists and sampling gaps limit coverage.
 
-The recorder does not store raw system logs, command lines, Wi-Fi names, IP or MAC addresses, USB serial number fields, display identifiers, screen contents or meeting details. Process and device identifiers needed for matching stay in memory. Treat process and product labels as private.
+The recorder does not save raw system logs, command lines, screen contents or meeting details. Its history has no fields for Wi-Fi names, IP or MAC addresses, USB serial numbers or display identifiers. Process and device identifiers needed for matching stay in memory. An app, service or device label can itself contain a name or other identifying text. Treat these labels as private.
 
 ## Retention and sharing
 
-History lives at `~/Library/Application Support/WiFiTrace/history.sqlite`. It is pruned at startup and while sampling. Pausing, quitting and sleep can leave gaps and delay pruning. Turning off a sensor stops new collection. Existing entries remain until pruned or cleared.
+History lives at `~/Library/Application Support/WiFiTrace/history.sqlite`. WiFiTrace prunes entries older than 24 hours at startup and while sampling. Pausing, quitting and sleep can leave gaps and delay pruning. Turning off a sensor stops new collection. Existing entries remain visible until pruned or cleared.
 
-Time flags expire with history. App flags and nicknames are local preferences until removed. **Clear history…** also clears investigation flags and nicknames. It leaves files you exported elsewhere untouched.
+Time flags expire with history. App flags and nicknames are local preferences until removed. **Clear history…** removes the app’s records, investigation flags and nicknames. It cannot guarantee secure erasure from storage, backups or snapshots. It leaves files you exported elsewhere untouched.
 
 - **Connection summary** previews times, measurements and findings without names or addresses.
 - **Export CSV…** includes the selected range with UTC times, radio measurements, display counts and modes, router checks and markers. It omits process, peripheral, CPU and traffic information, nicknames and investigation flags.

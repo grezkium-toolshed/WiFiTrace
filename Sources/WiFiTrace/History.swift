@@ -4,17 +4,22 @@ import SQLite3
 // Keep all disk work off the UI thread, and never write network or device identifiers.
 actor History {
     static let retention: TimeInterval = 24 * 60 * 60
+    private let directory: URL?
     private var database: Connection?
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
+    init(directory: URL? = nil) {
+        self.directory = directory
+    }
+
     private final class Connection {
         let handle: OpaquePointer
-        init() throws {
+        init(directory: URL?) throws {
             let manager = FileManager.default
-            let root = try manager.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                       appropriateFor: nil, create: true)
-            let directory = root.appendingPathComponent("WiFiTrace", isDirectory: true)
+            let directory = try directory ?? manager.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                         appropriateFor: nil, create: true)
+                .appendingPathComponent("WiFiTrace", isDirectory: true)
             try manager.createDirectory(at: directory, withIntermediateDirectories: true,
                                         attributes: [.posixPermissions: 0o700])
             let path = directory.appendingPathComponent("history.sqlite").path
@@ -44,7 +49,7 @@ actor History {
 
     private func connection() throws -> Connection {
         if let database { return database }
-        let db = try Connection()
+        let db = try Connection(directory: directory)
         try db.exec("""
             PRAGMA journal_mode=WAL;
             PRAGMA synchronous=NORMAL;

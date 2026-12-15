@@ -115,14 +115,26 @@ struct IntervalSummary: View {
         .help("Jump to this reading")
     }
 
-    @ViewBuilder private func value(_ number: Double) -> some View {
-        Group {
+    private func value(_ number: Double) -> some View {
+        IntervalValue(kind: kind, number: number)
+            .font(.system(size: 15, weight: .semibold, design: .rounded))
+    }
+}
+
+struct IntervalValue: View {
+    let kind: TraceKind
+    let number: Double?
+
+    @ViewBuilder var body: some View {
+        if let number {
             switch kind {
             case .download, .upload: Text(Workload.rate(number))
             case .topCPU: Text(number.formatted(.number.precision(.fractionLength(0...1))) + "%")
             case .transmit: Text(number.formatted(.number.precision(.fractionLength(0...1))) + " Mbps")
             default: GradedValue(kind: kind, value: number)
             }
-        }.font(.system(size: 15, weight: .semibold, design: .rounded))
+        } else {
+            Text("—").foregroundStyle(.secondary).accessibilityLabel("No readings")
+        }
     }
 }

@@ -1,6 +1,6 @@
 # WiFiTrace
 
-**What changed when my Wi-Fi slowed down?** WiFiTrace is a native Mac menu bar app that puts Wi-Fi noise, signal and router replies on the same timeline. Drag across a graph to inspect a whole slowdown or click a spike for the surrounding 15 seconds.
+**What changed when my Wi-Fi slowed down?** WiFiTrace is a native Mac menu bar app that puts Wi-Fi noise, signal and router replies on the same timeline. Drag across a graph to compare readings before and after a change, or click a spike for the surrounding 15 seconds.
 
 [MIT license](LICENSE) · macOS 14 or later · Swift 6 · No third-party dependencies
 
@@ -20,15 +20,25 @@ open dist/WiFiTrace.app
 
 This creates a locally signed app. There is no login item, account or privileged helper. See [building a disk image](Docs/Distribution.md) for a universal Mac build and the steps for public distribution.
 
+On first launch, WiFiTrace checks the local Wi-Fi router every two seconds when a suitable IPv4 route is available. If macOS asks for [Local Network access](https://support.apple.com/guide/mac-help/control-access-to-your-local-network-on-mac-mchla4f49138/mac), this is what the check is for. You can turn off **… → Measure router delay** and keep the signal and noise graphs. Ethernet, a VPN or an IPv6-only network can leave router timing unavailable.
+
 ## Find the moment a call stuttered
 
 1. The dashboard opens on **All graphs**. Choose a span from five minutes to a day. Click a graph label to expand it or choose **Overview** for noise and router delay. Closing the dashboard keeps the recorder running.
 2. Click **Mark** when something happens. A manual marker is useful when a cable or port swap leaves the display mode unchanged.
 3. **Drag across a graph** to highlight the same interval on every row. Release to review the selected graph’s low, median and high readings. Click an extreme or a timeout to jump to it. Right-click a dashboard graph for **Inspect visible range**, zoom and flags.
 4. Choose **Events**, **Apps**, **Devices** or **Readings** to see what happened. Click a point and choose **Inspect 15 seconds** to look closer, then **Back to range**. A single click on a dashboard graph opens the 15-second view directly.
-5. In **Activity → Devices**, click **Compare** beside a change to see whether it lasted. You can also use **Clues** to compare a manual marker, check a recurring pattern in **Timings**, or preview a **Connection summary** before copying it.
+5. Choose **Compare** in the range inspector to see the two sides of a change. For recurring issues, check **Timings**. Use **Clues** to preview a **Connection summary** before copying it.
 
 ![A selected router delay interval with reply times, a timeout and recorded events](Docs/range-inspector.png)
+
+## Did disconnecting a display help?
+
+Drag from a little before the change to a little after it. Choose **Compare** and check **Split at**. Select a different event, click the graph or use the arrows to move the split. **Skip 10 s on each side** leaves out the brief transition. **Back to range** returns to the same selection.
+
+![A synthetic display change with noise, signal, clarity, router delay and missed checks side by side](Docs/range-comparison.png)
+
+In this example, noise fell from −74 to −91 dBm. That is **17 dB quieter**. Signal strength barely changed. Clarity improved and the router stopped missing checks. The USB hub and audio route also changed, so repeat the test with one variable at a time. See [how the comparison works](Docs/Investigating.md#compare-within-the-selected-range).
 
 ## Read the numbers
 

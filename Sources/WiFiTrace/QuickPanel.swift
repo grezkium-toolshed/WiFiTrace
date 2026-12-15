@@ -77,7 +77,7 @@ struct QuickPanel: View {
                 Divider()
                 Toggle("Measure router delay", isOn: $monitor.probeEnabled)
                 Toggle("Measure Wi-Fi traffic", isOn: $monitor.trafficEnabled)
-                Toggle("Record app and device activity", isOn: $monitor.recordActivity)
+                Toggle("Record app, process and device activity", isOn: $monitor.recordActivity)
                 Divider()
                 Button("Quit WiFiTrace") { NSApp.terminate(nil) }
             } label: { Image(systemName: "gearshape") }
@@ -212,7 +212,7 @@ struct QuickPanel: View {
                         Spacer()
                         Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                     }.contentShape(Rectangle())
-                }.buttonStyle(.plain).disabled(monitor.reviewName != nil)
+                }.buttonStyle(.plain).disabled(monitor.reviewName != nil || monitor.loadingRecording)
             } else {
                 info("Wi-Fi", trace.rows.last?.radio.connectionLabel ?? "Waiting for a reading")
                 info("Display", trace.rows.last?.displays?.description ?? "—")
@@ -262,7 +262,7 @@ struct QuickPanel: View {
                 Text("100% CPU equals one core. Traffic is for all apps combined.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                Toggle("Record app and device activity", isOn: $monitor.recordActivity)
+                Toggle("Record app, process and device activity", isOn: $monitor.recordActivity)
                 Text("Turn this on to see process names, CPU use and device changes in local history.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

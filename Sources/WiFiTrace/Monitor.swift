@@ -11,7 +11,8 @@ final class Monitor {
     @ObservationIgnored private let workload = WorkloadSampler()
     @ObservationIgnored private let processes = ProcessStartSampler()
     let audit = ScanAudit()
-    let flags = InvestigationFlags()
+    let flags: InvestigationFlags
+    private let defaults: UserDefaults
     var investigation: InvestigationPane?
     struct Inspection: Identifiable {
         let id: Date
@@ -20,11 +21,11 @@ final class Monitor {
     var inspection: Inspection?
     var appFocus: String?
     var module: LiveModule = .all
-    var menuMetric = MenuMetric(rawValue: UserDefaults.standard.string(forKey: "menuMetric") ?? "") ?? .noise {
-        didSet { UserDefaults.standard.set(menuMetric.rawValue, forKey: "menuMetric"); statusChanged?() }
+    var menuMetric: MenuMetric {
+        didSet { defaults.set(menuMetric.rawValue, forKey: "menuMetric"); statusChanged?() }
     }
-    var directDashboard = UserDefaults.standard.bool(forKey: "directDashboard") {
-        didSet { UserDefaults.standard.set(directDashboard, forKey: "directDashboard"); statusChanged?() }
+    var directDashboard: Bool {
+        didSet { defaults.set(directDashboard, forKey: "directDashboard"); statusChanged?() }
     }
     @ObservationIgnored var showPanel: (() -> Void)?
     var checkLogs: Bool {
@@ -39,10 +40,11 @@ final class Monitor {
         if let rhythm = pattern?.rhythm, rhythm.next != nil { return rhythm }
         return resultRhythm
     }
-    @ObservationIgnored private let archive = History()
+    private let archive: History
     @ObservationIgnored private var buffer: ArraySlice<Sample> = []
     @ObservationIgnored private var recording: ArraySlice<Sample>?
     private(set) var reviewName: String?
+    private(set) var sourceID = UUID()
     private(set) var loadingRecording = false
     private(set) var clearing = false
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -61,21 +63,19 @@ final class Monitor {
     private(set) var inspectingUntil: Date?
     private(set) var canLookBack = false
     var span: Span = .minutes { didSet { refresh() } }
-    var level: Int = UserDefaults.standard.object(forKey: "noiseLevel") as? Int ?? -80 {
-        didSet { UserDefaults.standard.set(level, forKey: "noiseLevel"); statusChanged?() }
+    var level: Int {
+        didSet { defaults.set(level, forKey: "noiseLevel"); statusChanged?() }
     }
-    // New installations skip named activity. Preserve an
-    // explicit preference and the previous default for active 1.1 recorders.
-    var recordActivity: Bool = (UserDefaults.standard.object(forKey: "omitActivity") as? Bool) == false {
+    var recordActivity: Bool {
         didSet {
-            UserDefaults.standard.set(!recordActivity, forKey: "omitActivity")
+            defaults.set(!recordActivity, forKey: "omitActivity")
             if !recordActivity { audit.enabled = false }
             if ready { restart() }
         }
     }
-    var probeEnabled: Bool = !UserDefaults.standard.bool(forKey: "noProbe") {
+    var probeEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(!probeEnabled, forKey: "noProbe")
+            defaults.set(!probeEnabled, forKey: "noProbe")
             if !probeEnabled {
                 audit.enabled = false
                 Task { await gateway.stop() }
@@ -83,12 +83,9 @@ final class Monitor {
             restart()
         }
     }
-    // Older versions grouped traffic with activity. Honor a prior opt-out
-    // before recording the independent preference on the first launch.
-    var trafficEnabled = !((UserDefaults.standard.object(forKey: "omitTraffic") as? Bool)
-                           ?? UserDefaults.standard.bool(forKey: "omitActivity")) {
+    var trafficEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(!trafficEnabled, forKey: "omitTraffic")
+            defaults.set(!trafficEnabled, forKey: "omitTraffic")
             if ready { restart() }
         }
     }
@@ -99,18 +96,32 @@ final class Monitor {
     var live: Bool { inspectingUntil == nil }
     var highNoise: Bool { latest?.radio.noise.map { $0 >= level } ?? false }
 
-    func start() {
+    init(defaults: UserDefaults = .standard, archive: History = History()) {
+        self.defaults = defaults
+        self.archive = archive
+        flags = InvestigationFlags(defaults: defaults)
+        menuMetric = MenuMetric(rawValue: defaults.string(forKey: "menuMetric") ?? "") ?? .noise
+        directDashboard = defaults.bool(forKey: "directDashboard")
+        level = defaults.object(forKey: "noiseLevel") as? Int ?? -80
+        probeEnabled = !defaults.bool(forKey: "noProbe")
+        // History can outlive a preference reset. Only a saved choice may
+        // enable new recording of app, process and device names.
+        let omitted = defaults.object(forKey: "omitActivity") as? Bool
+        recordActivity = omitted == false
+        // Older versions grouped traffic with activity. Honor a prior opt-out.
+        trafficEnabled = !((defaults.object(forKey: "omitTraffic") as? Bool) ?? omitted ?? false)
+    }
+
+    @discardableResult
+    func start() -> Task<Void, Never> {
         Task {
             do {
                 buffer = try await archive.recent()[...]
             } catch {
                 failure = "Saved history could not be loaded. New readings remain visible."
             }
-            if UserDefaults.standard.object(forKey: "omitTraffic") == nil {
-                UserDefaults.standard.set(!trafficEnabled, forKey: "omitTraffic")
-            }
-            if UserDefaults.standard.object(forKey: "omitActivity") == nil {
-                recordActivity = buffer.contains { $0.activity != nil }
+            if defaults.object(forKey: "omitTraffic") == nil {
+                defaults.set(!trafficEnabled, forKey: "omitTraffic")
             }
             ready = true
             flags.prune(before: Date().addingTimeInterval(-History.retention))
@@ -380,6 +391,7 @@ final class Monitor {
     }
 
     func openRecording() {
+        guard !loadingRecording, !clearing, inspection == nil else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.commaSeparatedText]
         panel.allowsMultipleSelection = false
@@ -389,14 +401,17 @@ final class Monitor {
         review(url)
     }
 
-    func review(_ url: URL) {
-        guard inspection == nil, !loadingRecording, url.isFileURL, url.pathExtension.lowercased() == "csv" else { return }
+    @discardableResult
+    func review(_ url: URL) -> Task<Void, Never>? {
+        guard inspection == nil, !loadingRecording, !clearing, url.isFileURL,
+              url.pathExtension.lowercased() == "csv" else { return nil }
         loadingRecording = true
-        Task {
+        return Task {
             defer { loadingRecording = false }
             do {
                 let samples = try await Task.detached(priority: .userInitiated) { try Recording.read(url) }.value
                 guard let last = samples.last, let first = samples.first else { return }
+                resetSourceSelection()
                 recording = samples[...]
                 reviewName = url.lastPathComponent
                 inspectingUntil = nil
@@ -408,17 +423,29 @@ final class Monitor {
         }
     }
 
-    func dismissRecording() {
+    // Two files may have the same name. Invalidate all source-specific
+    // views and captured analysis when replacing the underlying rows.
+    private func resetSourceSelection() {
+        sourceID = UUID()
         inspection = nil
+        investigation = nil
+        appFocus = nil
+    }
+
+    func dismissRecording() {
+        guard !loadingRecording else { return }
+        resetSourceSelection()
         recording = nil
         reviewName = nil
         inspectingUntil = nil
         span = .minutes
     }
 
+    var canExport: Bool { !loadingRecording && !clearing && !timeline.rows.isEmpty }
+
     func export() {
+        guard canExport else { return }
         let rows = timeline.rows
-        guard !rows.isEmpty else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.commaSeparatedText]
         let format = DateFormatter()
@@ -438,7 +465,7 @@ final class Monitor {
     }
 
     func clear() {
-        guard ready, !clearing, recording == nil else { return }
+        guard ready, !clearing, !loadingRecording, recording == nil else { return }
         let alert = NSAlert()
         alert.messageText = "Clear WiFiTrace history?"
         alert.informativeText = "All local samples, markers, investigation flags and custom app names will be removed. Exported files are unaffected."
@@ -453,6 +480,7 @@ final class Monitor {
             defer { clearing = false; restart() }
             do {
                 try await archive.clear()
+                resetSourceSelection()
                 flags.clear()
                 buffer = []
                 latest = nil
