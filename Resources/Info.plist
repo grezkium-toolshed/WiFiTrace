@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleDisplayName</key><string>WiFiTrace</string>
+  <key>CFBundleName</key><string>WiFiTrace</string>
+  <key>CFBundleExecutable</key><string>WiFiTrace</string>
+  <key>CFBundleIdentifier</key><string>local.wifitrace.monitor</string>
+  <key>CFBundleIconFile</key><string>WiFiTrace</string>
+  <key>CFBundleVersion</key><string>2</string>
+  <key>CFBundleShortVersionString</key><string>1.1.0</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSUIElement</key><true/>
+  <key>LSMultipleInstancesProhibited</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>WiFiTrace measures response time to your current Wi-Fi router. You can turn off router checks and keep monitoring radio noise.</string>
+</dict>
+</plist>

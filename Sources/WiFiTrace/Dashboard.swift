@@ -1,0 +1,491 @@
+import SwiftUI
+
+struct Dashboard: View {
+    @Bindable var monitor: Monitor
+    @State private var hovered: Date?
+    @State private var selected: Date?
+    @State private var showEvents = false
+    @State private var showGuide = false
+    @State private var useSignal = false
+    private var firstTrace: TraceKind {
+        switch monitor.module {
+        case .overview: .noise
+        case .radio: useSignal ? .signal : .noise
+        case .traffic: .download
+        }
+    }
+    private var secondTrace: TraceKind {
+        switch monitor.module {
+        case .overview: .router
+        case .radio: .transmit
+        case .traffic: .upload
+        }
+    }
+    private var trace: Timeline { monitor.timeline }
+    private var cursor: Date? { selected ?? hovered }
+    private var displayed: Sample? {
+        if let cursor { return trace.nearest(to: cursor) }
+        return trace.rows.last
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let sidebar = geo.size.width >= 775
+            HStack(spacing: 0) {
+                if sidebar {
+                    WorkspaceSidebar(monitor: monitor)
+                    Divider()
+                }
+                if monitor.investigation != nil {
+                    Clues(monitor: monitor, sidebar: sidebar) { date in
+                        monitor.show(.overview)
+                        monitor.focus(date)
+                        selected = trace.nearest(to: date)?.time
+                        hovered = nil
+                    }
+                } else {
+                    history(sidebar: sidebar)
+                }
+            }
+        }
+        .onChange(of: monitor.span) { clearIfOutside() }
+        .onChange(of: monitor.inspectingUntil) { clearIfOutside() }
+        .onChange(of: monitor.reviewName) { clearCursor() }
+        .onChange(of: trace.start) {
+            if let selected, selected < trace.start || selected > trace.end { clearCursor() }
+        }
+    }
+
+    private func history(sidebar: Bool) -> some View {
+        VStack(spacing: 0) {
+            controls(sidebar: sidebar)
+                .padding(.bottom, 15)
+            if let name = monitor.reviewName {
+                HStack(spacing: 7) {
+                    Image(systemName: "doc.text")
+                    Text(name).lineLimit(1).truncationMode(.middle).help(name)
+                    Spacer()
+                    Button("Back to live") { monitor.dismissRecording() }.controlSize(.small)
+                }.font(.callout).padding(.bottom, 9)
+            }
+            if let message = monitor.failure {
+                HStack {
+                    Image(systemName: "exclamationmark.triangle")
+                    Text(message).font(.callout)
+                    Spacer()
+                    Button("Dismiss") { monitor.dismissError() }
+                }.foregroundStyle(TraceInk.warning).padding(.bottom, 10)
+            }
+            selectionBar
+                .padding(.bottom, 12)
+            VStack(spacing: 0) {
+                sectionHeader(kind: firstTrace)
+                plot(firstTrace)
+                HStack(spacing: 6) {
+                    if firstTrace == .noise {
+                        Capsule().fill(.purple.opacity(0.7)).frame(width: 14, height: 3)
+                        Text("External display active")
+                    } else {
+                        Text(firstTrace == .signal ? "Received signal strength" : "All apps · bytes per second")
+                    }
+                    Spacer()
+                    if trace.events.contains(where: \.isActivity) {
+                        Circle().fill(TraceInk.delay).frame(width: 6, height: 6)
+                        Text("Activity")
+                        Spacer()
+                    }
+                    if firstTrace == .noise {
+                        Image(systemName: "minus").foregroundStyle(TraceInk.warning)
+                        Text("Guide \(monitor.level) dBm")
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary)
+                .padding(.leading, 38).padding(.trailing, 9).padding(.top, 6)
+                Divider().padding(.vertical, 12)
+                sectionHeader(kind: secondTrace)
+                plot(secondTrace)
+                TimeScale(timeline: trace).padding(.top, 3)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 14)
+            .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.primary.opacity(0.09), lineWidth: 0.8))
+            linkStrip.padding(.top, 11)
+            if monitor.module != .traffic && monitor.reviewName == nil && (monitor.recordActivity || displayed?.activity != nil) {
+                workloadStrip.padding(.top, 6)
+            }
+            Spacer().frame(height: 11)
+            switch monitor.module {
+            case .overview: comparison
+            case .radio: radioDetails
+            case .traffic: processDetails
+            }
+            footer.padding(.top, 13)
+        }
+        .padding(.horizontal, 19).padding(.vertical, 16)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .dropDestination(for: URL.self) { urls, _ in
+            guard monitor.investigation == nil, let url = urls.first,
+                  url.isFileURL, url.pathExtension.lowercased() == "csv" else { return false }
+            monitor.review(url)
+            return true
+        }
+        .onExitCommand { clearCursor() }
+    }
+
+    private var banner: Analysis.Kind? {
+        guard monitor.reviewName == nil, !monitor.loadingRecording, monitor.running, monitor.live, selected == nil else { return nil }
+        return monitor.recentFlag
+    }
+
+    private func controls(sidebar: Bool) -> some View {
+        HStack(spacing: 12) {
+            if sidebar {
+                Image(systemName: monitor.module.symbol).font(.title2.weight(.semibold)).foregroundStyle(TraceInk.radio)
+                Text(monitor.module.rawValue).font(.system(size: 19, weight: .semibold))
+            } else {
+                Picker("Monitor", selection: $monitor.module) {
+                    ForEach(LiveModule.allCases) { Text($0.rawValue).tag($0) }
+                }.labelsHidden().frame(width: 110)
+            }
+            HStack(spacing: 5) {
+                if let banner {
+                    Image(systemName: banner.symbol).foregroundStyle(banner == .quieter ? TraceInk.radio : TraceInk.warning)
+                } else {
+                    Circle().fill(monitor.reviewName == nil ? (monitor.running ? TraceInk.radio : Color.secondary) : TraceInk.delay)
+                        .frame(width: 7, height: 7)
+                }
+                Text(status)
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.85)
+            }
+            Spacer()
+            Menu {
+                ForEach(InvestigationPane.allCases, id: \.self) { pane in
+                    Button("Investigate \(pane.rawValue)…") { monitor.investigation = pane }
+                }
+            } label: {
+                Label("Clues", systemImage: "list.bullet.rectangle")
+            } primaryAction: {
+                monitor.investigation = monitor.reviewName == nil && monitor.recordActivity ? .apps : .timings
+            }
+            .fixedSize()
+            .help("Review repeating stalls, process starts and other changes across the recording")
+            .disabled(monitor.loadingRecording || monitor.clearing || !monitor.ready)
+            Button {
+                monitor.mark()
+                clearCursor()
+            } label: {
+                Label(monitor.wantsMarker ? "Marking…" : "Mark", systemImage: "flag")
+            }
+            .disabled(!monitor.running || monitor.wantsMarker || monitor.reviewName != nil)
+            .help("Mark the next sample, for example when a call stutters (⌘M)")
+            iconButton(monitor.paused ? "play.fill" : "pause.fill",
+                       monitor.paused ? "Resume sampling" : "Pause sampling") {
+                clearCursor()
+                monitor.pauseOrResume()
+            }
+            iconButton(monitor.pinWindow ? "pin.fill" : "pin", monitor.pinWindow ? "Unpin window" : "Keep window on top") {
+                monitor.pinWindow.toggle()
+            }
+            Menu {
+                Button("Open WiFiTrace CSV…") { monitor.openRecording() }
+                    .disabled(monitor.loadingRecording)
+                Button("Export this range as CSV…") { monitor.export() }
+                    .disabled(trace.rows.isEmpty)
+                Divider()
+                Button("Quick View") { monitor.showPanel?() }
+                MenuPreferences(monitor: monitor)
+                Divider()
+                Toggle("Measure router delay", isOn: $monitor.probeEnabled)
+                Toggle("Record local app, process and device activity", isOn: $monitor.recordActivity)
+                Toggle("Check Wi-Fi request log after stalls (this session)", isOn: $monitor.checkLogs)
+                    .disabled(!monitor.recordActivity || !monitor.probeEnabled)
+                Picker("Noise guide", selection: $monitor.level) {
+                    ForEach([-90,-85,-80,-75,-70], id: \.self) { Text("\($0) dBm").tag($0) }
+                }
+                Divider()
+                Button("How to read the charts") { showGuide = true }
+                Button("Clear history…", role: .destructive) { monitor.clear() }
+                    .disabled(!monitor.ready || monitor.clearing || monitor.reviewName != nil)
+                Divider()
+                Button("Quit WiFiTrace") { NSApp.terminate(nil) }
+            } label: { Image(systemName: "ellipsis.circle").font(.system(size: 17)) }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("Export, settings and quit").accessibilityLabel("Options")
+        }
+    }
+
+    private var status: String {
+        if monitor.loadingRecording { return "Opening…" }
+        if monitor.reviewName != nil { return "Review" }
+        if monitor.clearing { return "Clearing…" }
+        if !monitor.ready { return "Starting" }
+        if monitor.paused { return "Paused" }
+        if monitor.sleeping { return "Asleep" }
+        if let banner { return banner == .offline ? "Wi-Fi lost" : banner.rawValue }
+        if !monitor.live || selected != nil { return "Inspecting" }
+        if let rhythm = monitor.pattern?.rhythm, rhythm.next != nil {
+            return (rhythm.supported ? "Repeats · " : "Possible · ") + rhythm.interval
+        }
+        return "Live"
+    }
+
+    private var selectionBar: some View {
+        HStack(spacing: 8) {
+            Picker("Range", selection: $monitor.span) {
+                ForEach(Span.allCases) { Text($0.title).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden().frame(width: 212)
+            iconButton("chevron.left", "Earlier readings") { monitor.page(-1) }
+                .disabled(!monitor.canLookBack)
+            iconButton("chevron.right", "Later readings") { monitor.page(1) }
+                .disabled(monitor.live)
+            if !monitor.live {
+                Button(monitor.reviewName == nil ? "Now" : "End") { clearCursor(); monitor.goLive() }.controlSize(.small)
+            }
+            Spacer(minLength: 4)
+            if let cursor {
+                Text(displayed == nil ? "No reading" : cursor.formatted(.dateTime.hour().minute().second()))
+                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                if selected != nil { iconButton("xmark.circle.fill", "Return to latest reading") { clearCursor() } }
+            } else {
+                Text(trace.end.formatted(.dateTime.day().month(.abbreviated).hour().minute().second()))
+                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            Button { showEvents.toggle() } label: {
+                Label("\(trace.events.count)", systemImage: "list.bullet")
+            }
+            .controlSize(.small)
+            .help("Display, Wi-Fi and activity changes, router timeouts and markers")
+            .popover(isPresented: $showEvents, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Events in this range").font(.headline)
+                    if trace.events.isEmpty {
+                        Text("Display, Wi-Fi and activity changes, router timeouts and your markers will appear here.")
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 3) {
+                                ForEach(trace.events) { event in
+                                    Button {
+                                        selected = event.time
+                                        showEvents = false
+                                    } label: {
+                                        HStack {
+                                            Image(systemName: event.symbol)
+                                                .foregroundStyle(event.symbol == "flag.fill" ? Color.orange : event.isTimeout ? .red : event.isActivity ? TraceInk.delay : .purple)
+                                                .frame(width: 18)
+                                            Text(event.text).lineLimit(2)
+                                            Spacer()
+                                            Text(event.time.formatted(.dateTime.hour().minute().second()))
+                                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                        }.padding(.vertical, 5).contentShape(Rectangle())
+                                    }.buttonStyle(.plain)
+                                }
+                            }
+                        }.frame(height: min(250, CGFloat(trace.events.count * 35)))
+                    }
+                }.padding(16).frame(width: 330)
+            }
+        }
+    }
+
+    private func sectionHeader(kind: TraceKind) -> some View {
+        let noise = displayed?.radio.noise
+        let value = kind.reading(displayed)
+        return HStack(alignment: .center, spacing: 7) {
+            Image(systemName: kind.symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(kind.color)
+            Text(kind.title).font(.system(size: 14, weight: .semibold))
+            if monitor.module == .radio && kind.radioLevel {
+                Picker("Radio reading", selection: $useSignal) {
+                    Text("Noise").tag(false)
+                    Text("Signal").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 128).controlSize(.small)
+            } else if kind == .noise, let noise {
+                Text(noise >= monitor.level ? "Above guide" : "Below guide")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(noise >= monitor.level ? TraceInk.warning : TraceInk.radio)
+            }
+            Spacer()
+            if kind == .router && trace.timeoutCount > 0 {
+                let lost = trace.timeoutCount
+                Text("▼ \(lost) \(lost == 1 ? "timeout" : "timeouts") in range")
+                    .font(.caption).foregroundStyle(.red)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(value.number).font(.system(size: value.unit.isEmpty ? 17 : 25, weight: .semibold, design: .rounded))
+                    .monospacedDigit().foregroundStyle(kind == .router && displayed?.probe == .timeout ? Color.red : .primary)
+                Text(value.unit).font(.callout).foregroundStyle(.secondary)
+            }
+        }.padding(.bottom, 5)
+    }
+
+    private func plot(_ kind: TraceKind) -> some View {
+        TracePlot(timeline: trace, kind: kind, level: monitor.level, cursor: cursor, hover: { date in
+            hovered = date
+        }, select: { date in
+            selected = trace.nearest(to: date)?.time
+        }).frame(minHeight: 75, maxHeight: .infinity)
+    }
+
+    private var workloadStrip: some View {
+        let activity = displayed?.activity
+        let load = activity?.workload
+        return HStack(spacing: 10) {
+            Label(load?.cpuLabel.map { "Top CPU  " + $0 } ?? (monitor.recordActivity ? "Top CPU  —" : "Activity off"),
+                  systemImage: "cpu")
+                .lineLimit(1).truncationMode(.middle)
+                .help((load?.leaders.map { "\(ActivityEvent.label($0.name))  \(Int($0.percent.rounded()))%" }.joined(separator: "\n") ?? "No process readings") + "\n100% is one CPU core.")
+            Spacer(minLength: 0)
+            if let power = activity?.power {
+                Text(power).lineLimit(1)
+            }
+            Text("↓ " + Workload.rate(load?.receivedPerSecond) + "   ↑ " + Workload.rate(load?.sentPerSecond))
+                .monospacedDigit().fixedSize()
+                .help("Wi-Fi bytes received and sent per second, across the interface.")
+        }.font(.caption).foregroundStyle(.secondary)
+    }
+
+    private var linkStrip: some View {
+        let radio = displayed?.radio
+        return HStack(spacing: 12) {
+            Label(radio?.connectionLabel ?? "No sample", systemImage: "wifi")
+                .lineLimit(1).minimumScaleFactor(0.85)
+            Spacer(minLength: 0)
+            Text("Signal " + (radio?.signal.map { "\($0) dBm" } ?? "—"))
+                .help("Signal strength (RSSI). A dash means macOS returned no usable value.")
+            Text("Tx " + (radio?.txMbps.map { "\(Int($0.rounded())) Mbps" } ?? "—"))
+                .help("Transmit link rate reported by macOS, separate from internet speed.")
+            Spacer(minLength: 0)
+            Label(displayed?.displays?.description ?? "Unknown", systemImage: "display")
+                .help(displayed?.displays?.external.map(\.label).joined(separator: ", ") ?? "No display data")
+        }
+        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+        .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
+    }
+
+    private var radioDetails: some View {
+        let row = displayed
+        let radio = row?.radio
+        let margin = radio?.signal.flatMap { signal in radio?.noise.map { signal - $0 } }
+        let updates = trace.rows.compactMap { $0.activity?.evidence?.updates?.count }
+        let changes = trace.rows.compactMap { $0.activity?.evidence?.handoffs?.count }
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text("Radio details").font(.headline)
+                Spacer()
+                Text("Signal to noise  " + (margin.map { "\($0) dB" } ?? "—")).monospacedDigit()
+            }
+            Divider()
+            HStack {
+                Label(updates.isEmpty ? "Wi-Fi results unavailable" : "\(updates.reduce(0, +)) result updates",
+                      systemImage: "dot.radiowaves.left.and.right")
+                Spacer()
+                Label(changes.isEmpty ? "No access-point data" : "\(changes.reduce(0, +)) access-point changes",
+                      systemImage: "arrow.triangle.swap")
+            }.font(.callout)
+            Text("Counts cover this range. One scan can produce several updates. A dash means no reading.")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(14).background(.background, in: RoundedRectangle(cornerRadius: 13))
+    }
+
+    private var processDetails: some View {
+        let leaders = displayed?.activity?.workload?.leaders ?? []
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("Top CPU processes").font(.headline)
+                Spacer()
+                Text("100% = one core").font(.caption).foregroundStyle(.secondary)
+            }
+            if leaders.isEmpty {
+                Text(monitor.reviewName != nil ? "CSV recordings omit app and traffic activity." :
+                        monitor.recordActivity ? "No readable processes for this sample." : "Local activity is off.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(Array(leaders.enumerated()), id: \.offset) { _, process in
+                HStack(spacing: 10) {
+                    Text(process.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+                    ProgressView(value: process.percent, total: max(100, leaders.first?.percent ?? 100))
+                        .tint(TraceInk.delay).frame(width: 160)
+                        .accessibilityLabel("Relative CPU usage")
+                    Text("\(Int(process.percent.rounded()))%").frame(width: 52, alignment: .trailing).monospacedDigit()
+                }.font(.callout)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
+        .padding(14).background(.background, in: RoundedRectangle(cornerRadius: 13))
+    }
+
+    private var comparison: some View {
+        Grid(alignment: .trailing, horizontalSpacing: 15, verticalSpacing: 10) {
+            GridRow {
+                Text("Display comparison").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Samples")
+                Text("Median noise")
+                Text("Router p95")
+                Text("Timeouts")
+            }.font(.caption).foregroundStyle(.secondary)
+            Divider()
+            comparisonRow("External active", icon: "display", group: trace.external, active: displayed?.displays?.activeExternal == true)
+            comparisonRow("Built-in only", icon: "laptopcomputer", group: trace.builtIn,
+                          active: displayed?.displays?.activeExternal == false && displayed?.displays?.builtIn == true)
+        }
+        .padding(14)
+        .background(.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.primary.opacity(0.09), lineWidth: 0.8))
+    }
+
+    private func comparisonRow(_ name: String, icon: String, group: Summary, active: Bool) -> some View {
+        GridRow {
+            HStack(spacing: 6) {
+                Image(systemName: icon).foregroundStyle(active ? Color.purple : .secondary).frame(width: 19)
+                Text(name).fontWeight(active ? .medium : .regular)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Text(group.count.formatted())
+            Text(group.medianNoise.map { $0.formatted(.number.precision(.fractionLength(0...1))) + " dBm" } ?? "—")
+                .help("\(group.noiseCount) valid noise readings")
+            Text(group.p95.map { Sample.ms($0) + " ms" } ?? "—")
+                .help("95% of successful replies came back in this time or less. Timeouts are counted separately.")
+            Text(group.attempts > 0 ? "\(group.timeoutCount) / \(group.attempts)" : "—")
+        }.monospacedDigit()
+    }
+
+    private var footer: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "internaldrive")
+            Text(monitor.reviewName == nil ? "24h on this Mac" : "Read-only CSV")
+                .help("History is pruned while sampling and when the app opens.")
+            Text("·")
+            Text(monitor.paused ? "Sampling paused" : monitor.reviewName == nil ? "Every 2 seconds" : "Live sampling continues")
+            Spacer()
+            Button("How to read") { showGuide.toggle() }.buttonStyle(.link)
+                .popover(isPresented: $showGuide, arrowEdge: .top) { guide }
+            Button("Open CSV…") { monitor.openRecording() }.controlSize(.small)
+                .disabled(monitor.loadingRecording)
+            Button("Export CSV…") { monitor.export() }.controlSize(.small)
+                .disabled(trace.rows.isEmpty)
+        }.font(.caption).foregroundStyle(.secondary)
+    }
+
+    private var guide: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("How to read WiFiTrace").font(.headline)
+            Text("Less negative noise means a noisier radio environment. The dashed guide is adjustable. A high value alone cannot identify the source.")
+            Text("Router delay measures a local round trip over Wi-Fi. A red triangle means no reply within 1.2 seconds. Select a timeout in the event list to jump to the first missed reply in a group. Some routers ignore probes.")
+            Text("Purple bars mark active external screens. Vertical lines show display or Wi-Fi changes. Blue dots show activity and orange dots show your markers. Click a trace to inspect a moment.")
+            Text("Clues → Apps shows processes near each incident. Timings compares repeated stalls with the times between them. Local activity stays on this Mac and is excluded from CSV files. Turn it off under … at any time.")
+            Text("The table groups connected readings across this range. Router p95 excludes timeouts. Compare similar networks, locations and workloads.")
+            Text("Missing readings appear as gaps or dashes. This app stores no network names, addresses or display identifiers.")
+        }.font(.callout).fixedSize(horizontal: false, vertical: true).padding(18).frame(width: 354)
+    }
+
+    private func iconButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 14, weight: .medium)).frame(width: 18, height: 20)
+        }.buttonStyle(.plain).help(label).accessibilityLabel(label)
+    }
+    private func clearCursor() { hovered = nil; selected = nil }
+    private func clearIfOutside() {
+        hovered = nil
+        if let selected, trace.nearest(to: selected) == nil { self.selected = nil }
+    }
+}

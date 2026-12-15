@@ -1,0 +1,25 @@
+.build/
+.swiftpm/
+dist/
+.DS_Store
+*.xcuserstate
+xcuserdata/
+AGENTS.md
+AGENTS.override.md
+
+.build-log
+
+# Local recordings and diagnostic artifacts
+*.sqlite*
+*.log
+*.csv
+*.ndjson
+*.logarchive/
+*.xcresult/
+*.zip
+*.dmg
+*.app/
+*.p12
+*.mobileprovision
+.env
+.env.*
