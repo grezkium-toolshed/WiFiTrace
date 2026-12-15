@@ -205,7 +205,7 @@ struct TracePlot: View {
         // Draw the full min/max range per horizontal pixel. A brief spike must survive zooming out.
         var stroke = Path(), fill = Path(), loneDots = Path(), lost = Path(), strip = Path()
         var bucket: (col: Int, x: CGFloat, first: CGFloat, min: CGFloat, max: CGFloat, last: CGFloat, worst: Double)?
-        var stops = [Gradient.Stop]()
+        var stops = [(tone: RadioReading.Tone, location: CGFloat)]()
         var previousTone: RadioReading.Tone?
         var lastX: CGFloat = 0
         var previous: Date?
@@ -224,8 +224,8 @@ struct TracePlot: View {
             if let tone = kind.grade(b.worst)?.tone {
                 if let previousTone, previousTone != tone {
                     let halfway = ((lastX + b.x) / 2 - gutter) / w
-                    stops.append(.init(color: previousTone.ink, location: halfway))
-                    stops.append(.init(color: tone.ink, location: halfway))
+                    stops.append((previousTone, halfway))
+                    stops.append((tone, halfway))
                 }
                 lastX = b.x
                 previousTone = tone
@@ -282,18 +282,48 @@ struct TracePlot: View {
             }
         }
         finish(); closeStrip()
-        let line: GraphicsContext.Shading
         if let firstStop = stops.first, let previousTone {
-            stops.insert(.init(color: firstStop.color, location: 0), at: 0)
-            stops.append(.init(color: previousTone.ink, location: 1))
-            line = .linearGradient(Gradient(stops: stops), startPoint: CGPoint(x: gutter, y: 0),
-                                   endPoint: CGPoint(x: box.maxX, y: 0))
-        } else {
-            line = .color(previousTone?.ink ?? ink)
+            stops.insert((firstStop.tone, 0), at: 0)
+            stops.append((previousTone, 1))
         }
-        let tint = previousTone == nil ? ink : Color.secondary.opacity(0.52)
-        graphics.fill(fill, with: .linearGradient(Gradient(colors: [tint.opacity(0.21), tint.opacity(0.02)]),
-                                                startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: floor)))
+        func shading(_ color: (RadioReading.Tone) -> Color) -> GraphicsContext.Shading {
+            guard !stops.isEmpty else { return .color(previousTone.map(color) ?? ink) }
+            let gradient = Gradient(stops: stops.map { .init(color: color($0.tone), location: $0.location) })
+            return .linearGradient(gradient, startPoint: CGPoint(x: gutter, y: 0),
+                                   endPoint: CGPoint(x: box.maxX, y: 0))
+        }
+        let line = shading(\.ink)
+        if kind == .noise, previousTone != nil {
+            // The stroke and fill share every color transition and sampling gap.
+            // Keep the fade strongest near the trace, even for quiet readings
+            // close to the bottom of the chart. Mask only this layer.
+            graphics.drawLayer { area in
+                // System colors keep the translucent areas vivid. The thin
+                // stroke retains its higher-contrast colors on light surfaces.
+                let colors = shading { tone in
+                    switch tone {
+                    case .good: .green
+                    case .caution: .yellow
+                    case .problem: .red
+                    case .unknown: .clear
+                    }
+                }
+                area.fill(fill, with: colors)
+                area.blendMode = .destinationIn
+                let fade = Gradient(stops: [
+                    .init(color: .black.opacity(0.48), location: 0),
+                    .init(color: .black.opacity(0.38), location: 0.55),
+                    .init(color: .black.opacity(0.32), location: 0.82),
+                    .init(color: .black.opacity(0.02), location: 1)
+                ])
+                area.fill(Path(box), with: .linearGradient(fade, startPoint: CGPoint(x: 0, y: top),
+                                                          endPoint: CGPoint(x: 0, y: floor)))
+            }
+        } else {
+            let tint = previousTone == nil ? ink : Color.secondary.opacity(0.52)
+            graphics.fill(fill, with: .linearGradient(Gradient(colors: [tint.opacity(0.21), tint.opacity(0.02)]),
+                                                    startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: floor)))
+        }
         graphics.stroke(stroke, with: line, style: StrokeStyle(lineWidth: 1.85, lineCap: .round, lineJoin: .round))
         graphics.fill(loneDots, with: line)
         graphics.fill(lost, with: .color(TraceInk.poor))

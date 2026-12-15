@@ -37,7 +37,7 @@ The purple bar under the noise graph means an external display was active. Purpl
 
 Click **Good / Review / Poor** above the graphs or in the 15-second inspector to see the ranges. A green check means good, a yellow triangle means review and a red cross means poor. Each rating describes one measurement. For example, −75 dBm noise is high, but a −42 dBm signal still gives 33 dB of clarity. Always check the delay and clarity alongside noise.
 
-The lines for noise, signal, clarity and router replies change color as readings change. Each column keeps the worst rating in it when zoomed out. Select a point to check the individual sample. Gaps and dashes mean no reading. The Wi-Fi link rate, transfer rates and CPU graphs keep their own colors because a high value can be normal.
+The lines for noise, signal, clarity and router replies change color as readings change. Under the noise line, the matching green, yellow or red fill fades toward the bottom of the graph. Gaps and dashes mean no reading. Each column keeps the worst rating in it when zoomed out. Select a point to check the individual sample. The Wi-Fi link rate, transfer rates and CPU graphs keep their own colors because a high value can be normal.
 
 | Reading | Labels | What to try |
 | --- | --- | --- |
