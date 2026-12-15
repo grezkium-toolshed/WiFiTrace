@@ -1,5 +1,25 @@
 import SwiftUI
 
+struct CompareChangeButton: View {
+    let monitor: Monitor
+    let time: Date
+    @State private var target: Monitor.Inspection?
+
+    var body: some View {
+        Button {
+            target = .init(id: time)
+        } label: {
+            Label("Compare", systemImage: "arrow.left.arrow.right")
+        }
+        .controlSize(.small)
+        .help("Compare signal, noise, clarity and router replies before and after this change")
+        .accessibilityLabel("Compare before and after this change")
+        .sheet(item: $target) { point in
+            ComparisonView(monitor: monitor, at: point.id)
+        }
+    }
+}
+
 struct ComparisonView: View {
     let monitor: Monitor
     @Environment(\.dismiss) private var dismiss
@@ -7,6 +27,11 @@ struct ComparisonView: View {
     @State private var minutes = 5
     @State private var result: ChangeComparison?
     @State private var loaded = false
+
+    init(monitor: Monitor, at time: Date? = nil) {
+        self.monitor = monitor
+        _selected = State(initialValue: time)
+    }
 
     private struct Request: Equatable {
         let latest: Date?
@@ -30,14 +55,18 @@ struct ComparisonView: View {
             } else if let result {
                 Picker("Change", selection: Binding(get: { result.time }, set: { selected = $0 })) {
                     ForEach(result.anchors) { anchor in
-                        Text(stamp(anchor.id) + " · " + anchor.label).tag(anchor.id)
+                        Text(stamp(anchor.id) + " · " + anchor.label).lineLimit(1).tag(anchor.id)
                     }
-                }
+                }.frame(maxWidth: .infinity, alignment: .leading)
                 Picker("Each side", selection: $minutes) {
                     ForEach([1, 5, 15], id: \.self) { Text("\($0) min").tag($0) }
                 }.pickerStyle(.segmented)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
+                        if result.anchor.changes.count > 1 || result.anchor.label.count > 38 {
+                            Text(result.anchor.changes.joined(separator: "\n"))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         Text("The 10 seconds on each side of the change are excluded.")
                             .foregroundStyle(.secondary)
                         readings(result)
@@ -46,9 +75,15 @@ struct ComparisonView: View {
                     .font(.callout)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+            } else if selected != nil {
+                ContentUnavailableView {
+                    Label("This change is no longer in history", systemImage: "clock")
+                } actions: {
+                    Button("Show latest change") { selected = nil }
+                }
             } else {
                 ContentUnavailableView {
-                    Label("No markers or display changes", systemImage: "flag")
+                    Label("No markers or device changes", systemImage: "flag")
                 } description: {
                     if monitor.reviewName != nil {
                         Text("Open a recording with a marker or a display change to compare readings.")
@@ -74,7 +109,7 @@ struct ComparisonView: View {
         .padding(20)
         .frame(width: 540, height: 525)
         .onExitCommand { dismiss() }
-        .onChange(of: monitor.reviewName) { loaded = false; selected = nil }
+        .onChange(of: monitor.reviewName) { loaded = false; selected = nil; result = nil }
         .task(id: request) {
             let rows = monitor.snapshot()
             let next = await Task.detached(priority: .userInitiated) {
@@ -82,6 +117,8 @@ struct ComparisonView: View {
             }.value
             guard !Task.isCancelled else { return }
             result = next
+            // Keep the inspected device fixed as newer changes arrive.
+            if selected == nil { selected = next?.time }
             loaded = true
         }
     }
@@ -181,7 +218,8 @@ struct ComparisonView: View {
             Text("The Wi-Fi connection, channel or access point also changed.").foregroundStyle(TraceInk.warning)
         }
         if result.anotherChange {
-            Text("Another marker or display change falls in this period.").foregroundStyle(TraceInk.warning)
+            Text("Other device changes or markers occurred in this period.")
+                .foregroundStyle(TraceInk.warning)
         }
         Text("Signal, noise and clarity show typical values. About 95 in 100 router replies arrived within the time shown. Timeouts count separately.")
             .font(.caption).foregroundStyle(.secondary)

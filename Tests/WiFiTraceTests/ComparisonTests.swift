@@ -64,4 +64,37 @@ final class ComparisonTests: XCTestCase {
         XCTAssertFalse(report.after.incomplete)
         XCTAssertTrue(report.wifiChanged)
     }
+
+    func testPeripheralComparisonUsesEventTimeAndKeepsSimultaneousChangesTogether() throws {
+        var rows = stride(from: -72, through: 72, by: 2).map { sample($0) }
+        let change = start.addingTimeInterval(-0.25)
+        let attached = try XCTUnwrap(rows.firstIndex { $0.time == start })
+        rows[attached].activity = Activity(events: [
+            .init(time: change, kind: .usbConnected, name: "Dock"),
+            .init(time: change, kind: .audioOutput, name: "HDMI audio"),
+            .init(time: start, kind: .launch, name: "Browser")
+        ], workload: nil, power: nil)
+        // A handoff just inside the comparison was reported after its end.
+        rows[rows.count - 2].activity = Activity(events: [], workload: nil, power: nil,
+            evidence: ProcessEvidence(starts: [], updates: [], handoffs: [start.addingTimeInterval(69)]))
+        let comparison = try XCTUnwrap(ChangeComparison(rows, selected: change, minutes: 1))
+        XCTAssertEqual(comparison.time, change)
+        XCTAssertEqual(comparison.anchors.count, 1)
+        XCTAssertEqual(comparison.anchor.changes, ["USB connected · Dock", "Default audio output · HDMI audio"])
+        XCTAssertFalse(comparison.anotherChange)
+        XCTAssertTrue(comparison.wifiChanged)
+        XCTAssertEqual(comparison.before.medianSignal, -70)
+        XCTAssertEqual(comparison.after.medianSignal, -60)
+        XCTAssertNil(ChangeComparison(rows, selected: start, minutes: 1))
+
+        var later = sample(74, marked: true)
+        later.activity = Activity(events: [.init(time: later.time, kind: .bluetoothConnected, name: "Mouse")],
+                                  workload: nil, power: nil)
+        rows.append(later)
+        let latest = try XCTUnwrap(ChangeComparison(rows, selected: nil, minutes: 1))
+        XCTAssertEqual(latest.anchor.changes, ["Marker", "Bluetooth input appeared · Mouse"])
+        XCTAssertEqual(ChangeComparison(rows, selected: change, minutes: 5)?.time, change)
+        XCTAssertEqual(ChangeComparison(rows, selected: change, minutes: 5)?.anotherChange, true)
+        XCTAssertNil(ChangeComparison([later], selected: change, minutes: 1))
+    }
 }

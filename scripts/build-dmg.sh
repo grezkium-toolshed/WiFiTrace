@@ -43,15 +43,25 @@ if LC_ALL=C grep -aFq -e '/Users/' -e '/private/var/folders/' -e '/private/tmp/'
 fi
 ln -s /Applications "$root/Applications"
 
+result="$temp"
 if diskutil image create from --help >/dev/null 2>&1; then
-    diskutil image create from --format UDZO --volumeName WiFiTrace "$root" "$temp/$name"
+    create=(diskutil image create from --format UDZO --volumeName WiFiTrace "$root")
+    if ! LC_ALL=C "${create[@]}" "$result/$name" 2>&1 | tee "$temp/create.log"; then
+        # Some hosts intermittently report 156 at the end of creation. Never
+        # reuse a partial image, retry other errors or skip verification.
+        grep -Eq 'Disk image operation failed with error code 156([^0-9]|$)' "$temp/create.log" || exit 1
+        echo 'diskutil reported error 156. Retrying once in a fresh directory.' >&2
+        result="$temp/retry"
+        mkdir "$result"
+        "${create[@]}" "$result/$name"
+    fi
 else
     hdiutil create -volname WiFiTrace -srcfolder "$root" -fs HFS+ -format UDZO \
-        -nospotlight -srcowners off "$temp/$name"
+        -nospotlight -srcowners off "$result/$name"
 fi
-hdiutil verify "$temp/$name"
+hdiutil verify "$result/$name"
 # Use a relative filename in the checksum so it is portable across machines.
-(cd "$temp" && shasum -a 256 -- "$name" > "$name.sha256")
-mv -n "$temp/$name" "$temp/$name.sha256" "$(dirname "$dmg")/"
+(cd "$result" && shasum -a 256 -- "$name" > "$name.sha256")
+mv -n "$result/$name" "$result/$name.sha256" "$(dirname "$dmg")/"
 (cd "$(dirname "$dmg")" && shasum -a 256 -c -- "$name.sha256")
 printf 'Ready at %s\n' "$dmg"

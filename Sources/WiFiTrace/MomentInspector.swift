@@ -182,7 +182,10 @@ struct MomentInspector: View {
                                 in: RoundedRectangle(cornerRadius: 7))
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)
-                if local, let app = event.app {
+                if event.isPeripheral {
+                    CompareChangeButton(monitor: monitor, time: event.time)
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                } else if local, let app = event.app {
                     Button {
                         monitor.appFocus = app
                         monitor.investigation = .apps

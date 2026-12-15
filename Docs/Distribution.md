@@ -16,6 +16,8 @@ output="$PWD/dist/$version"
 
 The app script generates the icon, builds both Apple silicon and Intel slices, strips a private copy and applies an ad hoc local signature. The disk image script stages the signed executable, bundle metadata, icon, license and resource signature with an Applications link. It checks the signature, verifies the image and creates a portable SHA-256 sidecar. It refuses to overwrite an existing image or checksum.
 
+If macOS reports disk image error 156 during creation, the script retries once in a fresh staging directory. A second failure, another error or a failed verification stops packaging. Keep the error output when reporting a failure and remove private paths before sharing it.
+
 Mount the disk image read-only and compare its app with the staged bundle. Check the Applications link, then eject. These are local test artifacts. A successful integrity check alone does not establish a trusted developer identity.
 
 ## Preparing a public download

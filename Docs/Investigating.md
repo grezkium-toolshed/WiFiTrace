@@ -54,7 +54,13 @@ In Quick View the router strip keeps the worst observation in each five-second i
 
 **Apps** lists a parent or helper even after a single observed start. Search the **All** list if a job ran without a delay. A flag keeps an app at the top. The pencil sets a local nickname. Expand an app's numbers for typical signal, noise and clarity, the slowest successful router reply and the number of unanswered checks. Each radio value needs two valid observations on that side. Nearby launches can share the same samples. Inspect a partial window directly when the app cannot fairly compare the two halves.
 
-Use **Clues → Compare before and after** to compare a marker or display change over 1, 5 or 15 minutes on each side. The comparison skips the ten seconds immediately before and after the change. It flags gaps, other markers and detected changes of Wi-Fi state, channel or access point. The Overview table groups connected samples across the selected range by active display. A different location, background transfer or unobserved mesh switch can affect either comparison.
+Use **Clues → Compare before and after** to compare a marker or a device change over 1, 5 or 15 minutes on each side. For a specific change, choose **Compare** in **Activity → Devices** or the two-way arrow beside the event in the 15-second view. This works for display, USB, Bluetooth input, audio route, volume and power changes. Several events with the same timestamp share one comparison. For example, a dock can provide both a display and USB devices. The list shows all changes at that instant.
+
+![Devices in a 15-second window alongside noise, clarity and router graphs](devices.png)
+
+*Synthetic example. The display and USB hub changed together. Either could be worth testing separately.*
+
+The comparison skips the ten seconds immediately before and after the change. It flags gaps, other device changes or markers and detected changes of Wi-Fi state, channel or access point. The Overview table groups connected samples across the selected range by active display. A different location, background transfer or unobserved mesh switch can affect either comparison.
 
 **Typical** means the median. **95% within** estimates how quickly 95 out of 100 successful replies arrived. Timeouts count separately. A short sample can make this estimate unstable.
 

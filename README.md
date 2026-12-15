@@ -26,7 +26,7 @@ This creates a locally signed app. There is no login item, account or privileged
 2. Click **Mark** when something happens. A manual marker is useful when a cable or port swap leaves the display mode unchanged.
 3. Click any graph to inspect 7.5 seconds on each side of the point. Select **Events**, **Apps**, **Devices** or **Readings**. Click an event to line up all the graphs. Right-click a dashboard graph to zoom or flag a time.
 4. Choose **All graphs** to compare readings over five minutes to a day. Click a graph label to expand it. In a narrow window, use the view picker at the top left.
-5. Open **Clues** to compare before and after a marker, check a recurring pattern in **Timings**, or preview a **Connection summary** before copying it.
+5. In **Activity → Devices**, click **Compare** beside a change to see whether it lasted. You can also use **Clues** to compare a manual marker, check a recurring pattern in **Timings**, or preview a **Connection summary** before copying it.
 
 ![A 15-second inspection with synchronized Wi-Fi, router, traffic and CPU graphs next to the events list](Docs/inspector.png)
 

@@ -3,7 +3,12 @@ import Foundation
 struct ChangeComparison: Sendable {
     struct Anchor: Identifiable, Sendable {
         let id: Date
-        let label: String
+        let changes: [String]
+
+        var label: String {
+            let first = changes.first ?? "Change"
+            return changes.count > 1 ? "\(first)  +\(changes.count - 1)" : first
+        }
     }
 
     struct Window: Sendable {
@@ -38,7 +43,8 @@ struct ChangeComparison: Sendable {
     }
 
     let anchors: [Anchor]
-    let time: Date
+    let anchor: Anchor
+    var time: Date { anchor.id }
     let before: Window
     let after: Window
     let end: Date
@@ -47,19 +53,27 @@ struct ChangeComparison: Sendable {
     let anotherChange: Bool
 
     init?(_ rows: [Sample], selected: Date?, minutes: Int) {
-        var choices = [Anchor]()
-        for i in rows.indices.reversed() {
-            let sample = rows[i]
-            if sample.marked {
-                choices.append(Anchor(id: sample.time, label: "Marker"))
-            } else if i > 0, sample.displays != rows[i - 1].displays,
-                      let screen = sample.changes(after: rows[i - 1]).first(where: { $0.kind == .screen }) {
-                choices.append(Anchor(id: sample.time, label: "Display · " + screen.name))
+        // A dock can report several changes at the same instant. They share
+        // one pair of windows, but every observed change remains visible.
+        var groups = [Date: [String]]()
+        for (i, sample) in rows.enumerated() {
+            let previous = i == 0 ? nil : rows[i - 1]
+            guard sample.marked || sample.displays != previous?.displays ||
+                    sample.activity?.events.contains(where: \.isPeripheral) == true else { continue }
+            for event in sample.changes(after: previous) where event.isPeripheral || event.kind == .marker {
+                switch event.kind {
+                case .marker: groups[event.time, default: []].insert(event.description, at: 0)
+                case .screen: groups[event.time, default: []].insert("Display · " + event.name, at: 0)
+                default: groups[event.time, default: []].append(event.description)
+                }
             }
         }
-        guard let anchor = choices.first(where: { $0.id == selected }) ?? choices.first else { return nil }
+        let choices = groups.map { Anchor(id: $0.key, changes: $0.value) }.sorted { $0.id > $1.id }
+        // An expired selection must never silently open a different event.
+        guard let target = selected ?? choices.first?.id,
+              let anchor = choices.first(where: { $0.id == target }) else { return nil }
         anchors = choices
-        time = anchor.id
+        self.anchor = anchor
         let duration = Double(minutes * 60)
         let left = anchor.id.addingTimeInterval(-10)
         let right = anchor.id.addingTimeInterval(10)
@@ -77,8 +91,10 @@ struct ChangeComparison: Sendable {
         wifiChanged = span.contains { sample in
             let radio = sample.radio
             return radio.state != first?.state || radio.channel != first?.channel ||
-                radio.band != first?.band || radio.width != first?.width ||
-                sample.activity?.evidence?.handoffs?.contains(where: range.contains) == true
+                radio.band != first?.band || radio.width != first?.width
+        } || rows.contains {
+            // A handoff near a boundary may arrive in the next sample.
+            $0.activity?.evidence?.handoffs?.contains(where: range.contains) == true
         }
         anotherChange = choices.contains { $0.id != anchor.id && range.contains($0.id) }
     }

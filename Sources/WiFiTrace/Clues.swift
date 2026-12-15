@@ -187,7 +187,7 @@ struct Clues: View {
                     Text("\(item.nearby.count - 5) more in Activity").font(.caption).foregroundStyle(.secondary)
                 }
             } else if item.launches.isEmpty {
-                Text(sample.activity == nil ? "No app or USB data for this reading." : "No nearby changes recorded.")
+                Text(sample.activity == nil ? "No app or device data for this reading." : "No nearby changes recorded.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if !item.launches.isEmpty {
@@ -267,13 +267,16 @@ struct Clues: View {
         let visible = query.isEmpty ? events : events.filter { $0.description.localizedCaseInsensitiveContains(query) }
         return ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if visible.isEmpty { empty("No matching events", "New app, USB, power, volume, display and Wi-Fi changes appear here when available.") }
+                    if visible.isEmpty { empty("No matching events", "App, device, power and Wi-Fi changes appear here when available.") }
                     ForEach(Array(visible.enumerated()), id: \.offset) { _, event in
                         HStack(spacing: 9) {
                             Image(systemName: event.symbol).frame(width: 17).foregroundStyle(TraceInk.delay)
                             Text(event.description).lineLimit(2)
                             Spacer()
                             Text(Self.stamp(event.time)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            if event.isPeripheral || event.kind == .marker {
+                                CompareChangeButton(monitor: monitor, time: event.time).labelStyle(.titleOnly)
+                            }
                             jump(event.time)
                         }.padding(.vertical, 9)
                         Divider()
@@ -301,7 +304,7 @@ struct Clues: View {
             Text("A router stall needs a timeout, a reply of 500 ms or longer, or two replies of at least 200 ms close together. Timings uses three regularly spaced stalls to predict later ones and compares periods in between.")
             Text("Look back sets the time window before each incident. Cards also include the following 10 seconds. Only changes at or before onset count toward repeated coincidences.")
             Text("CPU and Wi-Fi figures are peaks during the incident. Earlier values cover the look-back window. 100% CPU equals one core. Traffic is for the whole Wi-Fi interface.")
-            Text("Repeated app and USB events use only incidents with activity data beforehand. The most recent incident may still be developing. Refresh the snapshot to include later readings.")
+            Text("Repeated app and device events use only incidents with activity data beforehand. The most recent incident may still be developing. Refresh the snapshot to include later readings.")
         }.font(.callout).padding(16).frame(width: 350).fixedSize(horizontal: false, vertical: true)
     }
 }
