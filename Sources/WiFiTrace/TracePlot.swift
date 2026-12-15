@@ -293,10 +293,9 @@ struct TracePlot: View {
                                    endPoint: CGPoint(x: box.maxX, y: 0))
         }
         let line = shading(\.ink)
-        if kind == .noise, previousTone != nil {
-            // The stroke and fill share every color transition and sampling gap.
-            // Keep the fade strongest near the trace, even for quiet readings
-            // close to the bottom of the chart. Mask only this layer.
+        if previousTone != nil {
+            // Every graded trace shares its color transitions and gaps with
+            // the fill. Mask only this layer so the line and markers stay crisp.
             graphics.drawLayer { area in
                 // System colors keep the translucent areas vivid. The thin
                 // stroke retains its higher-contrast colors on light surfaces.
@@ -320,8 +319,7 @@ struct TracePlot: View {
                                                           endPoint: CGPoint(x: 0, y: floor)))
             }
         } else {
-            let tint = previousTone == nil ? ink : Color.secondary.opacity(0.52)
-            graphics.fill(fill, with: .linearGradient(Gradient(colors: [tint.opacity(0.21), tint.opacity(0.02)]),
+            graphics.fill(fill, with: .linearGradient(Gradient(colors: [ink.opacity(0.21), ink.opacity(0.02)]),
                                                     startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: floor)))
         }
         graphics.stroke(stroke, with: line, style: StrokeStyle(lineWidth: 1.85, lineCap: .round, lineJoin: .round))

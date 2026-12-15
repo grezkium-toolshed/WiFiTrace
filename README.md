@@ -46,7 +46,9 @@ A strong signal can still be hard to hear above nearby noise. Compare the three 
 <details>
 <summary>See all graphs and the menu bar view</summary>
 
-<img src="Docs/all-graphs.png" alt="All eight graphs aligned on a common time axis" width="64%"> <img src="Docs/quick-view.png" alt="Quick View in the menu bar showing a recurrent delay" width="33%">
+<img src="Docs/all-graphs.png" alt="Eight aligned graphs show two drops in signal clarity, one during weak signal and one during high noise" width="64%"> <img src="Docs/quick-view.png" alt="Quick View in the menu bar showing a recurrent delay" width="33%">
+
+Follow the two red dips in **Signal clarity (SNR)**. During the first, signal strength drops while noise stays low. During the second, noise rises while the signal stays strong. The router takes longer to reply both times.
 </details>
 
 ## Look for a pattern
