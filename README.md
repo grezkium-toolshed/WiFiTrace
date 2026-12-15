@@ -1,12 +1,12 @@
 # WiFiTrace
 
-**What changed when my Wi-Fi slowed down?** WiFiTrace is a native Mac menu bar app that puts Wi-Fi noise, signal and router replies on the same timeline. Click a spike to inspect the surrounding 15 seconds, including app and device activity if you chose to record it.
+**What changed when my Wi-Fi slowed down?** WiFiTrace is a native Mac menu bar app that puts Wi-Fi noise, signal and router replies on the same timeline. Drag across a graph to inspect a whole slowdown or click a spike for the surrounding 15 seconds.
 
 [MIT license](LICENSE) · macOS 14 or later · Swift 6 · No third-party dependencies
 
-![WiFiTrace Overview with noise falling after a display change and a brief delay to the router](Docs/overview.png)
+![The All graphs dashboard shows two drops in signal clarity, one during weak signal and one during high noise](Docs/all-graphs.png)
 
-*All screenshots use synthetic readings. The example shows a change in timing. It takes a separate test to identify the cause.*
+*All screenshots use synthetic readings.* Follow the two red dips in **Signal clarity (SNR)**. During the first, signal strength drops while noise stays low. During the second, noise rises while the signal stays strong. The router takes longer to reply both times.
 
 ## Try it on a Mac
 
@@ -22,13 +22,13 @@ This creates a locally signed app. There is no login item, account or privileged
 
 ## Find the moment a call stuttered
 
-1. Open **Overview** for noise and router delay. The menu bar opens **Quick View** with the last five minutes. Closing the dashboard keeps the recorder running.
+1. The dashboard opens on **All graphs**. Choose a span from five minutes to a day. Click a graph label to expand it or choose **Overview** for noise and router delay. Closing the dashboard keeps the recorder running.
 2. Click **Mark** when something happens. A manual marker is useful when a cable or port swap leaves the display mode unchanged.
-3. Click any graph to inspect 7.5 seconds on each side of the point. Select **Events**, **Apps**, **Devices** or **Readings**. Click an event to line up all the graphs. Right-click a dashboard graph to zoom or flag a time.
-4. Choose **All graphs** to compare readings over five minutes to a day. Click a graph label to expand it. In a narrow window, use the view picker at the top left.
+3. **Drag across a graph** to highlight the same interval on every row. Release to review the selected graph’s low, median and high readings. Click an extreme or a timeout to jump to it. Right-click a dashboard graph for **Inspect visible range**, zoom and flags.
+4. Choose **Events**, **Apps**, **Devices** or **Readings** to see what happened. Click a point and choose **Inspect 15 seconds** to look closer, then **Back to range**. A single click on a dashboard graph opens the 15-second view directly.
 5. In **Activity → Devices**, click **Compare** beside a change to see whether it lasted. You can also use **Clues** to compare a manual marker, check a recurring pattern in **Timings**, or preview a **Connection summary** before copying it.
 
-![A 15-second inspection with synchronized Wi-Fi, router, traffic and CPU graphs next to the events list](Docs/inspector.png)
+![A selected router delay interval with reply times, a timeout and recorded events](Docs/range-inspector.png)
 
 ## Read the numbers
 
@@ -44,11 +44,9 @@ Click the **Good / Review / Poor** key above the graphs to see the [reading rang
 A strong signal can still be hard to hear above nearby noise. Compare the three Wi-Fi readings with the actual router replies. WiFiTrace measures the local path, which can include a mesh link. Internet speed, call quality and the physical source of interference remain outside this measurement.
 
 <details>
-<summary>See all graphs and the menu bar view</summary>
+<summary>See Overview and the menu bar view</summary>
 
-<img src="Docs/all-graphs.png" alt="Eight aligned graphs show two drops in signal clarity, one during weak signal and one during high noise" width="64%"> <img src="Docs/quick-view.png" alt="Quick View in the menu bar showing a recurrent delay" width="33%">
-
-Follow the two red dips in **Signal clarity (SNR)**. During the first, signal strength drops while noise stays low. During the second, noise rises while the signal stays strong. The router takes longer to reply both times.
+<img src="Docs/overview.png" alt="Overview compares noise with router delay and display changes" width="64%"> <img src="Docs/quick-view.png" alt="Quick View in the menu bar showing a recurrent delay" width="33%">
 </details>
 
 ## Look for a pattern

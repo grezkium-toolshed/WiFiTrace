@@ -60,7 +60,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateStatus()
         monitor.start()
         didLaunch = true
-        showWindow()
+        openDashboard()
     }
 
     func windowWillClose(_ notification: Notification) { monitor.visible = false }
@@ -68,7 +68,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowDidDeminiaturize(_ notification: Notification) { monitor.visible = true }
     func applicationWillTerminate(_ notification: Notification) { monitor.quit() }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if didLaunch { showWindow() }
+        if didLaunch { openDashboard() }
         return true
     }
 
@@ -88,7 +88,12 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         monitor.investigation = pane
     }
 
-    @objc private func showWindow() {
+    @objc private func openDashboard() {
+        monitor.openDashboard()
+        showWindow()
+    }
+
+    private func showWindow() {
         if panel.isShown { panel.performClose(nil) }
         monitor.visible = true
         if window.isMiniaturized { window.deminiaturize(nil) }
@@ -108,7 +113,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if panel.isShown { panel.performClose(nil) }
             let menu = NSMenu()
             menu.autoenablesItems = false
-            menu.addItem(item("Open Dashboard", #selector(showWindow)))
+            menu.addItem(item("Open Dashboard", #selector(openDashboard)))
             menu.addItem(item("Quick View", #selector(togglePanel)))
             let apps = item("Investigate Apps…", #selector(investigateApps))
             let timings = item("Investigate Timings…", #selector(investigateTimings))
@@ -133,7 +138,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             togglePanel()
         } else if window.isVisible && window.isKeyWindow {
             window.close()
-        } else { showWindow() }
+        } else { openDashboard() }
     }
 
     private func updateStatus() {
@@ -212,7 +217,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func makeMenu() {
         let menu = NSMenu()
         let main = NSMenu(title: "WiFiTrace")
-        main.addItem(item("Open WiFiTrace", #selector(showWindow), "o"))
+        main.addItem(item("Open WiFiTrace", #selector(openDashboard), "o"))
         main.addItem(item("Investigate Apps…", #selector(investigateApps)))
         main.addItem(item("Investigate Timings…", #selector(investigateTimings)))
         main.addItem(item("Mark next reading", #selector(mark), "m"))

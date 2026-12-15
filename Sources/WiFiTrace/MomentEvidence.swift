@@ -1,6 +1,6 @@
 import Foundation
 
-/// A local inspection of one point in an ordered recording. Events can arrive
+/// A local inspection of an interval in an ordered recording. Events can arrive
 /// after their timestamp, so their capture row does not define membership.
 struct MomentEvidence: Sendable {
     struct Event: Sendable, Identifiable {
@@ -20,11 +20,20 @@ struct MomentEvidence: Sendable {
     /// Sampling coverage only. Individual probes and named activity are optional.
     let incomplete: Bool
 
+    static let deliveryDelay: TimeInterval = 90
+
+    static func window(around center: Date) -> ClosedRange<Date> {
+        center.addingTimeInterval(-7.5)...center.addingTimeInterval(7.5)
+    }
+
     init(rows: [Sample], center: Date) {
-        self.center = center
-        let window = center.addingTimeInterval(-7.5)...center.addingTimeInterval(7.5)
+        self.init(rows: rows, window: Self.window(around: center))
+    }
+
+    init(rows: [Sample], window: ClosedRange<Date>) {
         start = window.lowerBound
         end = window.upperBound
+        center = start.addingTimeInterval(end.timeIntervalSince(start) / 2)
         let first = rows.lowerBound(start, by: \.time)
         let readings = rows[first...].prefix { $0.time <= window.upperBound }
         samples = Array(readings)
@@ -44,7 +53,7 @@ struct MomentEvidence: Sendable {
 
         // RequestMatcher admits requests up to 90 seconds old. ScanAudit saves
         // its pending batch on the next sample, even if that sample is late.
-        let deadline = end.addingTimeInterval(90)
+        let deadline = end.addingTimeInterval(Self.deliveryDelay)
         for i in first..<rows.count {
             let row = rows[i]
             let evidence = row.activity?.evidence

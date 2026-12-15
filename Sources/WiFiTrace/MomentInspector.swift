@@ -3,6 +3,7 @@ import SwiftUI
 struct MomentInspector: View {
     @Bindable var monitor: Monitor
     let time: Date
+    var interval: IntervalDetails? = nil
     let reveal: (Date) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var anchor: Date?
@@ -15,31 +16,43 @@ struct MomentInspector: View {
     }
 
     private var center: Date { anchor ?? time }
-    private var selected: Date { selection ?? center }
+    private var details: IntervalDetails? { anchor == nil ? interval : nil }
+    private var selected: Date { selection ?? details?.focus ?? center }
     private var cursor: Date { hover ?? selected }
     private var local: Bool { monitor.reviewName == nil }
 
     var body: some View {
-        // Refresh a live window while it fills in and when delayed evidence arrives.
-        let _ = local ? monitor.latest?.time : nil
-        let evidence = monitor.moment(at: center)
-        let trace = Timeline(evidence.samples, end: evidence.end, span: 15, fixedRange: true, inspection: evidence.events)
+        // A point stays live while a dragged interval is a fixed snapshot.
+        let _ = local && details == nil ? monitor.latest?.time : nil
+        let evidence = details?.evidence ?? monitor.moment(at: center)
+        let trace = details?.trace ?? Timeline(evidence.samples, end: evidence.end, span: 15,
+                                               fixedRange: true, inspection: evidence.events)
         let row = trace.nearest(to: cursor)
         let range = monitor.recordedRange
-        let waiting = local && monitor.running && (range?.upperBound ?? .distantPast) < evidence.end
-        let activityCount = evidence.samples.lazy.filter { $0.activity != nil }.count
+        let waiting = details == nil && local && monitor.running && (range?.upperBound ?? .distantPast) < evidence.end
+        let activityCount = details?.activityCount ?? evidence.samples.lazy.filter { $0.activity != nil }.count
 
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 8) {
-                Text("15 seconds").font(.title2.bold())
-                Button { move(-15) } label: { Image(systemName: "chevron.left") }
-                    .disabled(range.map { evidence.start <= $0.lowerBound } ?? true)
-                    .help("Previous 15 seconds").accessibilityLabel("Previous 15 seconds")
-                Text(stamp(evidence.start) + " – " + stamp(evidence.end))
-                    .font(.callout.monospacedDigit())
-                Button { move(15) } label: { Image(systemName: "chevron.right") }
-                    .disabled(range.map { evidence.end >= $0.upperBound } ?? true)
-                    .help("Next 15 seconds").accessibilityLabel("Next 15 seconds")
+                if let details {
+                    let span = details.selection
+                    Label(span.kind.title, systemImage: span.kind.symbol).font(.title2.bold())
+                    Text(span.timeLabel).font(.callout.monospacedDigit())
+                    Text(span.durationLabel).font(.callout.weight(.semibold))
+                } else {
+                    if interval != nil {
+                        Button { backToRange() } label: { Label("Back to range", systemImage: "chevron.backward") }
+                    }
+                    Text("15 seconds").font(.title2.bold())
+                    Button { move(-15) } label: { Image(systemName: "chevron.left") }
+                        .disabled(range.map { evidence.start <= $0.lowerBound } ?? true)
+                        .help("Previous 15 seconds").accessibilityLabel("Previous 15 seconds")
+                    Text(stamp(evidence.start) + " – " + stamp(evidence.end))
+                        .font(.callout.monospacedDigit())
+                    Button { move(15) } label: { Image(systemName: "chevron.right") }
+                        .disabled(range.map { evidence.end >= $0.upperBound } ?? true)
+                        .help("Next 15 seconds").accessibilityLabel("Next 15 seconds")
+                }
                 Spacer()
                 if waiting {
                     Label("Collecting", systemImage: "clock")
@@ -47,7 +60,12 @@ struct MomentInspector: View {
                     Label("Partial window", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(TraceInk.warning)
                 }
-                Text("\(trace.rows.count) readings").foregroundStyle(.secondary)
+                Text(countLabel(trace.rows.count)).foregroundStyle(.secondary)
+                    .help(details == nil ? "Samples recorded in these 15 seconds." :
+                          "Only numeric readings for the selected graph contribute to the summary.")
+            }.lineLimit(1).minimumScaleFactor(0.82)
+            if let details {
+                IntervalSummary(details: details, selected: selected, pick: pick)
             }
             HStack(alignment: .top, spacing: 13) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -63,7 +81,7 @@ struct MomentInspector: View {
                     }.font(.callout.monospacedDigit())
                     AlignedGraphs(trace: trace, level: monitor.level, cursor: cursor, hover: { hover = $0 },
                                   select: pick, includeTraffic: local,
-                                  includeCPU: activityCount > 0, dense: true,
+                                  includeCPU: local && (activityCount > 0 || details?.selection.kind == .topCPU), dense: true,
                                   trafficOff: local && !monitor.trafficEnabled)
                         .padding(9)
                         .background(.background, in: RoundedRectangle(cornerRadius: 12))
@@ -82,21 +100,37 @@ struct MomentInspector: View {
                     Picker("Review", selection: $pane) {
                         ForEach(Pane.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }.pickerStyle(.segmented).labelsHidden()
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 7) {
-                            switch pane {
-                            case .events:
-                                eventList(evidence.events, trace: trace)
-                            case .devices:
-                                eventList(evidence.events.filter(\.isPeripheral), trace: trace)
-                            case .apps:
-                                appList(evidence, trace: trace, row: row)
-                            case .readings:
-                                samples(trace)
+                    ScrollViewReader { list in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 7) {
+                                switch pane {
+                                case .events:
+                                    eventList(evidence.events, trace: trace)
+                                case .devices:
+                                    eventList(evidence.events.filter(\.isPeripheral), trace: trace)
+                                case .apps:
+                                    appList(evidence, trace: trace, row: row)
+                                case .readings:
+                                    samples(trace)
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 3)
+                        }
+                        .onChange(of: selected, initial: true) {
+                            // Follow deliberate selections, never transient pointer movement.
+                            guard details != nil else { return }
+                            if pane == .readings, let sample = trace.nearest(to: selected) {
+                                list.scrollTo(sample.id, anchor: .center)
+                            } else if pane == .events || pane == .devices {
+                                let i = evidence.events.lowerBound(selected, by: \.time)
+                                guard i < evidence.events.count, evidence.events[i].time == selected else { return }
+                                if let event = evidence.events[i...].prefix(while: { $0.time == selected })
+                                    .first(where: { pane == .events || $0.isPeripheral }) {
+                                    list.scrollTo(event.id, anchor: .center)
+                                }
                             }
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 3)
+                        }
                     }
-                    .id(pane.rawValue + center.description)
+                    .id(pane.rawValue + center.description + (details == nil ? "point" : "range"))
                     if !local {
                         note("CSV files omit apps, process names, traffic and accessory activity. Display changes remain visible.")
                     } else if activityCount < evidence.samples.count {
@@ -117,10 +151,12 @@ struct MomentInspector: View {
                 Text("Click to align").font(.caption).foregroundStyle(.secondary)
                     .help("Select an event or graph point to align the readings.")
                 Spacer(minLength: 4)
-                Button("Center here") {
-                    anchor = selected
-                    selection = nil
-                }.disabled(selected == center)
+                if details != nil {
+                    Button("Inspect 15 seconds") { move(0, from: selected) }
+                        .disabled(range == nil)
+                } else {
+                    Button("Center here") { move(0, from: selected) }.disabled(selected == center)
+                }
                 Button("Show on chart") {
                     dismiss()
                     reveal(selected)
@@ -128,12 +164,19 @@ struct MomentInspector: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
-        .padding(17).frame(width: 788, height: 546)
+        .padding(17).frame(width: 788, height: interval == nil ? 546 : 610)
         .onExitCommand { dismiss() }
     }
 
-    private func move(_ step: TimeInterval) {
-        anchor = center.addingTimeInterval(step)
+    private func backToRange() {
+        let date = selected
+        anchor = nil
+        selection = interval?.selection.window.contains(date) == true ? date : nil
+        hover = nil
+    }
+
+    private func move(_ step: TimeInterval, from date: Date? = nil) {
+        anchor = (date ?? center).addingTimeInterval(step)
         selection = nil
         hover = nil
     }
@@ -145,6 +188,18 @@ struct MomentInspector: View {
 
     private func stamp(_ date: Date) -> String {
         date.formatted(.dateTime.hour().minute().second())
+    }
+
+    private func countLabel(_ count: Int) -> String {
+        guard count > 0 else { return "No samples" }
+        let samples = count == 1 ? "1 sample" : "\(count) samples"
+        guard let details else { return count == 1 ? "1 reading" : "\(count) readings" }
+        let n = details.validCount
+        if details.selection.kind == .router {
+            return (n == 1 ? "1 reply" : "\(n) replies") + " · " + samples
+        }
+        if n == count { return count == 1 ? "1 reading" : "\(count) readings" }
+        return (n == 1 ? "1 reading" : "\(n) readings") + " · " + samples
     }
 
     private func note(_ text: String) -> some View {
@@ -160,8 +215,8 @@ struct MomentInspector: View {
 
     @ViewBuilder private func eventList(_ changes: [MomentEvidence.Event], trace: Timeline) -> some View {
         if changes.isEmpty {
-            note(pane == .devices ? "No device changes recorded in these 15 seconds." :
-                    "No events recorded in these 15 seconds. Open Readings for individual samples.")
+            note(pane == .devices ? "No device changes recorded in this interval." :
+                    "No events recorded in this interval. Open Readings for individual samples.")
         }
         ForEach(changes) { event in
             HStack(spacing: 5) {
@@ -196,11 +251,15 @@ struct MomentInspector: View {
                     .accessibilityLabel("Find \(app) in Apps").help("Find \(app) in Apps")
                 }
             }
-            Divider()
+            .overlay(alignment: .bottom) { Divider() }
         }
     }
 
     private func offset(_ date: Date) -> String {
+        if let details {
+            let elapsed = date.timeIntervalSince(details.evidence.start)
+            return "+" + Duration.seconds(elapsed).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow))
+        }
         let delta = date.timeIntervalSince(center)
         if abs(delta) < 0.05 { return "At center" }
         return abs(delta).formatted(.number.precision(.fractionLength(1))) + " s " + (delta < 0 ? "before" : "after")
@@ -222,7 +281,7 @@ struct MomentInspector: View {
             note("100% is one CPU core. The busiest process can change at each sample.")
         }
         Divider()
-        Text("App events in 15 seconds").font(.headline)
+        Text(details == nil ? "App events in 15 seconds" : "App events in range").font(.headline)
         let apps = evidence.events.filter { $0.app != nil }
         if apps.isEmpty {
             note("No app events recorded in this window. Short processes may be missed.")
@@ -233,6 +292,7 @@ struct MomentInspector: View {
 
     @ViewBuilder private func samples(_ trace: Timeline) -> some View {
         if trace.rows.isEmpty { note("No samples in this interval. Use the arrows to move to a neighboring window.") }
+        let currentID = trace.nearest(to: selected)?.id
         ForEach(trace.rows) { sample in
             Button { pick(sample.time) } label: {
                 VStack(alignment: .leading, spacing: 5) {
@@ -253,14 +313,18 @@ struct MomentInspector: View {
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }.font(.caption).minimumScaleFactor(0.85)
+                    if let kind = details?.selection.kind, kind.traffic || kind == .transmit {
+                        let reading = kind.reading(sample)
+                        note(kind.title + " · " + reading.number + " " + reading.unit)
+                    }
                     if let load = sample.activity?.workload?.cpuLabel { note("Top CPU · " + load) }
                 }
                 .padding(6).frame(maxWidth: .infinity, alignment: .leading)
-                .background(trace.nearest(to: selected)?.id == sample.id ? TraceInk.delay.opacity(0.13) : Color.clear,
+                .background(currentID == sample.id ? TraceInk.delay.opacity(0.13) : Color.clear,
                             in: RoundedRectangle(cornerRadius: 7))
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)
-            Divider()
+                .overlay(alignment: .bottom) { Divider() }
         }
     }
 }

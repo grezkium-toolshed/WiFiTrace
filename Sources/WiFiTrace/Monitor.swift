@@ -15,10 +15,11 @@ final class Monitor {
     var investigation: InvestigationPane?
     struct Inspection: Identifiable {
         let id: Date
+        var selection: GraphSelection?
     }
     var inspection: Inspection?
     var appFocus: String?
-    var module: LiveModule = .overview
+    var module: LiveModule = .all
     var menuMetric = MenuMetric(rawValue: UserDefaults.standard.string(forKey: "menuMetric") ?? "") ?? .noise {
         didSet { UserDefaults.standard.set(menuMetric.rawValue, forKey: "menuMetric"); statusChanged?() }
     }
@@ -288,20 +289,25 @@ final class Monitor {
         return first.time...last.time
     }
 
+    func moment(at center: Date) -> MomentEvidence {
+        let window = MomentEvidence.window(around: center)
+        return MomentEvidence(rows: inspectionRows(in: window), window: window)
+    }
+
     // Include a preceding point for transitions and the later samples where
     // a delayed Wi-Fi log check can have stored earlier event timestamps.
-    func moment(at center: Date) -> MomentEvidence {
+    func inspectionRows(in window: ClosedRange<Date>) -> [Sample] {
         let source = recording ?? buffer
         var left = source.startIndex, right = source.endIndex
-        let start = center.addingTimeInterval(-7.5)
+        let start = window.lowerBound
         while left < right {
             let mid = left + (right - left) / 2
             if source[mid].time < start { left = mid + 1 } else { right = mid }
         }
         left = max(source.startIndex, left - 1)
-        let end = center.addingTimeInterval(97.5)
+        let end = window.upperBound.addingTimeInterval(MomentEvidence.deliveryDelay)
         let after = source[left...].firstIndex { $0.time > end } ?? source.endIndex
-        return MomentEvidence(rows: Array(source[left..<min(source.endIndex, after + 1)]), center: center)
+        return Array(source[left..<min(source.endIndex, after + 1)])
     }
 
     // The status item always reflects the live recorder. The dashboard can
@@ -317,10 +323,15 @@ final class Monitor {
         self.module = module
     }
 
+    func openDashboard() {
+        guard reviewName == nil, !loadingRecording, inspection == nil else { return }
+        show(.all)
+    }
+
     // The menu bar shows a live five-minute window. Keep a separate, open
     // recording intact when the user asks to bring that window forward.
     func openFromPanel(_ module: LiveModule, pane: InvestigationPane?) {
-        guard reviewName == nil, !loadingRecording else { return }
+        guard reviewName == nil, !loadingRecording, inspection == nil else { return }
         if let pane {
             investigation = pane
         } else {

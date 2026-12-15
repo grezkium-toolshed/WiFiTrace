@@ -14,6 +14,7 @@ struct AlignedGraphs: View {
     var dense = false
     var trafficOff = false
     var actions: TracePlot.Actions?
+    var ranges: RangeActions?
 
     private var kinds: [TraceKind] {
         var list: [TraceKind] = [.noise, .signal, .clarity, .router, .transmit]
@@ -46,7 +47,7 @@ struct AlignedGraphs: View {
                     TracePlot(timeline: trace, kind: kind, level: level, cursor: cursor,
                               hover: hover, select: select,
                               missing: kind.traffic && trafficOff ? "Traffic measurement is off" : nil,
-                              actions: actions)
+                              actions: actions, ranges: ranges)
                 }
                 .frame(maxHeight: .infinity)
                 .padding(.vertical, dense ? 1 : 2)

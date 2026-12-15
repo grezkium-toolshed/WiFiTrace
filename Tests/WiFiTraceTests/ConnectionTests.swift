@@ -16,6 +16,24 @@ final class ConnectionTests: XCTestCase {
         RangeReport(Timeline(rows, end: rows.last?.time ?? start))
     }
 
+    @MainActor
+    func testOpeningDashboardDefaultsToAllGraphsAndHonorsExplicitDestinations() {
+        let monitor = Monitor()
+        XCTAssertEqual(monitor.module, .all)
+        monitor.show(.overview)
+        monitor.investigation = .apps
+        monitor.openDashboard()
+        XCTAssertNil(monitor.investigation)
+        XCTAssertEqual(monitor.module, .all)
+        monitor.openFromPanel(.traffic, pane: nil)
+        XCTAssertEqual(monitor.module, .traffic)
+        monitor.openFromPanel(.all, pane: .timings)
+        XCTAssertEqual(monitor.investigation, .timings)
+        monitor.openFromPanel(.all, pane: nil)
+        XCTAssertNil(monitor.investigation)
+        XCTAssertEqual(monitor.module, .all)
+    }
+
     func testAppReadingsUsePairedRadioValuesAndSeparateRouterTimeouts() throws {
         var rows = [sample(-8, .timeout), sample(-6), sample(-4, noise: 0), sample(-2, signal: nil),
                     sample(0, .timeout, noise: -80), sample(2, .disabled, noise: -80),

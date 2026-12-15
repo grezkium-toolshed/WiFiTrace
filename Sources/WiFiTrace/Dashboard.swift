@@ -4,6 +4,7 @@ struct Dashboard: View {
     @Bindable var monitor: Monitor
     @State private var hovered: Date?
     @State private var selected: Date?
+    @State private var brush: GraphBrush?
     @State private var showEvents = false
     @State private var showGuide = false
     @State private var radioTrace = TraceKind.noise
@@ -23,8 +24,8 @@ struct Dashboard: View {
         case .traffic: .upload
         }
     }
-    private var trace: Timeline { monitor.timeline }
-    private var cursor: Date? { selected ?? hovered }
+    private var trace: Timeline { brush?.timeline ?? monitor.timeline }
+    private var cursor: Date? { brush == nil ? selected ?? hovered : nil }
     private var displayed: Sample? {
         if let cursor { return trace.nearest(to: cursor) }
         return trace.rows.last
@@ -50,13 +51,13 @@ struct Dashboard: View {
         .onChange(of: monitor.reviewName) { clearCursor() }
         .onChange(of: monitor.inspection?.id) { _, time in
             if let time, monitor.investigation == nil {
-                selected = time
+                if monitor.inspection?.selection == nil { selected = time }
                 hovered = nil
             }
         }
         .sheet(item: $monitor.inspection) { target in
-            MomentInspector(monitor: monitor, time: target.id) { date in
-                if monitor.investigation != nil { monitor.show(.overview) }
+            InspectionSheet(monitor: monitor, target: target) { date in
+                if monitor.investigation != nil { monitor.show(.all) }
                 monitor.focus(date)
                 selected = date
                 hovered = nil
@@ -92,6 +93,19 @@ struct Dashboard: View {
                 }.foregroundStyle(TraceInk.warning).padding(.bottom, 10)
             }
             selectionBar
+                .opacity(brush == nil ? 1 : 0)
+                .overlay {
+                    if let selection = brush?.selection {
+                        HStack(spacing: 10) {
+                            Label(selection.kind.title, systemImage: selection.kind.symbol)
+                                .fontWeight(.semibold).foregroundStyle(Color.accentColor)
+                            Text(selection.timeLabel).monospacedDigit()
+                            Text(selection.durationLabel).fontWeight(.semibold)
+                            Spacer(minLength: 0)
+                            Text("Release to inspect").foregroundStyle(.secondary)
+                        }.font(.callout).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                }
                 .padding(.bottom, 10)
             if monitor.module != .traffic {
                 HStack(spacing: 10) {
@@ -116,7 +130,9 @@ struct Dashboard: View {
             monitor.review(url)
             return true
         }
-        .onExitCommand { clearCursor() }
+        .onExitCommand {
+            if brush != nil { brush = nil } else { clearCursor() }
+        }
     }
 
     @ViewBuilder private var pairedGraphs: some View {
@@ -173,7 +189,7 @@ struct Dashboard: View {
         let cpu = local && (monitor.recordActivity || trace.rows.contains { $0.activity?.workload?.cpuPercent != nil })
         AlignedGraphs(trace: trace, level: monitor.level, cursor: cursor, hover: { hovered = $0 },
                       select: inspect, expand: expandGraph, includeTraffic: local,
-                      includeCPU: cpu, trafficOff: !monitor.trafficEnabled, actions: graphActions)
+                      includeCPU: cpu, trafficOff: !monitor.trafficEnabled, actions: graphActions, ranges: rangeActions)
             .padding(.horizontal, 12).padding(.vertical, 9)
             .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.09), lineWidth: 0.8))
@@ -185,7 +201,7 @@ struct Dashboard: View {
             workloadStrip.padding(.top, 5)
         } else {
             HStack {
-                Text("Click a graph for 15 seconds of detail.")
+                Text("Click for 15 seconds or drag to select a range.")
                 Spacer()
                 Toggle("Record app and device activity", isOn: $monitor.recordActivity)
                     .help("Add process names, CPU and device events to local history.")
@@ -207,6 +223,13 @@ struct Dashboard: View {
     private func inspect(_ moment: Date) {
         guard monitor.ready, !monitor.loadingRecording, !monitor.clearing else { return }
         monitor.inspection = .init(id: moment)
+    }
+
+    private var rangeActions: RangeActions {
+        RangeActions(brush: $brush) { selection in
+            guard monitor.ready, !monitor.loadingRecording, !monitor.clearing else { return }
+            monitor.inspection = .init(id: selection.center, selection: selection)
+        }
     }
 
     private var graphActions: TracePlot.Actions {
@@ -334,6 +357,13 @@ struct Dashboard: View {
                 Button(monitor.reviewName == nil ? "Now" : "End") { clearCursor(); monitor.goLive() }.controlSize(.small)
             }
             Spacer(minLength: 4)
+            if monitor.live && selected == nil {
+                ViewThatFits(in: .horizontal) {
+                    Label("Drag to select a range", systemImage: "arrow.left.and.right")
+                    Text("Drag to select")
+                    Color.clear.frame(width: 0, height: 1)
+                }.font(.caption).foregroundStyle(.secondary).layoutPriority(-1)
+            }
             iconButton("magnifyingglass", "Inspect 15 seconds around this reading") {
                 if let time = cursor ?? trace.rows.last?.time { inspect(time) }
             }
@@ -422,9 +452,10 @@ struct Dashboard: View {
         let missing: String? = kind.traffic ? (monitor.reviewName != nil ? "CSV files omit traffic" :
             monitor.trafficEnabled ? nil : "Traffic measurement is off") : nil
         return TracePlot(timeline: trace, kind: kind, level: monitor.level, cursor: cursor,
-                         hover: { hovered = $0 }, select: inspect, missing: missing, actions: graphActions)
+                         hover: { hovered = $0 }, select: inspect, missing: missing,
+                         actions: graphActions, ranges: rangeActions)
             .frame(minHeight: 49, maxHeight: .infinity)
-            .help("Click to inspect 15 seconds around this time")
+            .help("Click to inspect 15 seconds or drag across a time range.")
     }
 
     private var workloadStrip: some View {
@@ -591,7 +622,8 @@ struct Dashboard: View {
             Text("Clarity is the gap between signal and noise, also called the signal-to-noise ratio. A signal of −60 dBm with noise of −90 dBm gives 30 dB. A bigger gap is better. Aim for 25 dB or more for calls.")
             Text("Wi-Fi link rate describes the local connection. Download and upload show current use. Neither measures your internet speed.")
             Text("Router delay measures a local round trip over Wi-Fi. A red triangle means no reply within 1.2 seconds. Select a timeout in the event list to jump to the first missed reply in a group. Some routers ignore probes.")
-            Text("Purple bars mark external screens. Vertical lines show display or Wi-Fi changes. Blue dots show activity and orange dots show markers. Click a graph to inspect 15 seconds, or right-click to zoom or flag a time.")
+            Text("Click a graph for 15 seconds or drag across it to inspect a range. The selection lines up across all graphs. Release to compare readings and review events. Right-click for the visible range, zoom and flags.")
+            Text("Purple bars mark external screens. Vertical lines show display or Wi-Fi changes. Blue dots show activity and orange dots show markers.")
             Text("All graphs shares a time axis across readings. Click a graph label to expand it. Top process CPU shows the busiest measured process at each point. That process can change.")
             Text("Clues → Apps shows processes near each incident. Timings compares repeated stalls with the times between them. Optional activity recording stays on this Mac and is excluded from CSV files.")
             Text("Clues → Compare before and after shows what changed around a marker or device change. Choose Connection summary for a plain-language report of this range.")

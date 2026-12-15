@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum LiveModule: String, CaseIterable, Identifiable {
-    case overview = "Overview", radio = "Wi-Fi", traffic = "Traffic", all = "All graphs"
+    case all = "All graphs", overview = "Overview", radio = "Wi-Fi", traffic = "Traffic"
     var id: String { rawValue }
     var symbol: String {
         switch self {

@@ -14,6 +14,64 @@ final class MomentEvidenceTests: XCTestCase {
                       displays: displays, gateway: gateway)
     }
 
+    func testDragInEitherDirectionClampsToTheTimeAxisWithoutSnapping() throws {
+        let trace = Timeline([sample(-1), sample(1)], end: time(30), span: 60, fixedRange: true)
+        let forward = try XCTUnwrap(GraphSelection(kind: .noise, timeline: trace, from: 0.49, to: 0.51))
+        XCTAssertEqual(forward, GraphSelection(kind: .noise, timeline: trace, from: 0.51, to: 0.49))
+        XCTAssertEqual(forward.duration, 1.2, accuracy: 0.000001)
+        XCTAssertEqual(forward.center, center)
+        let gap = IntervalDetails(selection: forward, rows: trace.rows)
+        XCTAssertTrue(gap.trace.rows.isEmpty)
+        XCTAssertTrue(gap.evidence.incomplete)
+        XCTAssertNil(gap.median)
+        let full = try XCTUnwrap(GraphSelection(kind: .signal, timeline: trace, from: 2, to: -1))
+        XCTAssertEqual(full.window, trace.start...trace.end)
+        XCTAssertNil(GraphSelection(kind: .signal, timeline: trace, from: -1, to: 0))
+        XCTAssertNil(GraphSelection(kind: .signal, timeline: trace, from: 0.5, to: 0.5))
+    }
+
+    func testRangeIncludesBothEdgesAndLateEventsButKeepsTimeoutsOutOfDelayStatistics() throws {
+        let trace = Timeline(end: time(40), span: 80, fixedRange: true)
+        let selected = try XCTUnwrap(GraphSelection(kind: .router, timeline: trace, from: 0.75, to: 0.25))
+        var late = sample(112, .timeout)
+        late.activity = Activity(events: [], workload: nil, power: nil,
+                                 evidence: ProcessEvidence(updates: [time(19), time(20.1)]))
+        let rows = [sample(-20.1, .timeout), sample(-20, .reply(4)), sample(-3, .unavailable),
+                    sample(0, .timeout), sample(5, .disabled), sample(20, .reply(250)),
+                    sample(20.1, .reply(999)), late]
+        let result = IntervalDetails(selection: selected, rows: rows)
+        XCTAssertEqual(result.trace.start, time(-20))
+        XCTAssertEqual(result.trace.end, time(20))
+        XCTAssertEqual(result.trace.rows.count, 5)
+        XCTAssertEqual(result.validCount, 2)
+        XCTAssertEqual(result.minimum?.time, time(-20))
+        XCTAssertEqual(result.maximum?.time, time(20))
+        XCTAssertEqual(result.median, 127)
+        XCTAssertEqual(result.focus, time(20))
+        XCTAssertEqual(result.firstTimeout, center)
+        XCTAssertEqual(result.trace.timeoutCount, 1)
+        XCTAssertEqual(result.evidence.events.map(\.time), [center, time(19), time(20)])
+        let missed = IntervalDetails(selection: selected, rows: [sample(-1, .timeout), sample(1, .timeout)])
+        XCTAssertNil(missed.median)
+        XCTAssertNil(missed.maximum)
+        XCTAssertEqual(missed.focus, time(-1))
+        XCTAssertEqual(missed.trace.timeoutCount, 2)
+    }
+
+    func testSelectedMetricDeterminesWhichReadingIsHighlighted() throws {
+        let rows = [Sample(time: time(-2), radio: Radio(state: .connected, noise: -92, signal: -78),
+                           displays: nil, gateway: .reply(6)),
+                    Sample(time: time(2), radio: Radio(state: .connected, noise: -77, signal: -52),
+                           displays: nil, gateway: .reply(30))]
+        let trace = Timeline(rows, end: time(3), span: 6, fixedRange: true)
+        for kind in [TraceKind.signal, .clarity, .noise, .router] {
+            let range = try XCTUnwrap(GraphSelection(kind: kind, timeline: trace, from: 0, to: 1))
+            let details = IntervalDetails(selection: range, rows: rows)
+            XCTAssertEqual(details.focus, kind == .signal || kind == .clarity ? time(-2) : time(2))
+            XCTAssertFalse(details.evidence.incomplete)
+        }
+    }
+
     func testExactBoundsAndRecordedChangesWithoutPrivateActivity() {
         var marker = sample(7.5, .timeout)
         marker.marked = true

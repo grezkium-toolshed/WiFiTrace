@@ -15,10 +15,11 @@ struct QuickPanel: View {
     @Bindable var monitor: Monitor
     let open: (LiveModule, InvestigationPane?) -> Void
     @State private var section = LiveModule.overview
+    @State private var brush: GraphBrush?
 
     var body: some View {
         let rows = monitor.recentSamples()
-        let trace = Timeline(rows, end: rows.last?.time ?? Date(), fixedRange: true)
+        let trace = brush?.timeline ?? Timeline(rows, end: rows.last?.time ?? Date(), fixedRange: true)
         VStack(alignment: .leading, spacing: 12) {
             header
             Picker("Live module", selection: $section) {
@@ -41,13 +42,13 @@ struct QuickPanel: View {
                 jump("Timings", icon: "clock", pane: .timings)
                 Spacer(minLength: 3)
                 if monitor.reviewName == nil {
-                    Button { open(.all, nil) } label: { Image(systemName: "chart.xyaxis.line") }
-                        .help("All graphs").accessibilityLabel("All graphs")
+                    Button { open(section, nil) } label: { Image(systemName: section.symbol) }
+                        .help("Open \(section.rawValue)").accessibilityLabel("Open \(section.rawValue)")
                 }
-                Button { open(section, nil) } label: {
+                Button { open(.all, nil) } label: {
                     Label(monitor.reviewName == nil ? "Dashboard" : "Back to review", systemImage: "arrow.up.forward.square")
                 }
-                .help("Open the full window")
+                .help(monitor.reviewName == nil ? "Open All graphs" : "Return to the open recording")
             }.controlSize(.small)
         }
         .font(.callout)
@@ -90,6 +91,23 @@ struct QuickPanel: View {
             .disabled(!monitor.ready || monitor.loadingRecording || monitor.clearing || monitor.reviewName != nil)
     }
 
+    private var ranges: RangeActions? {
+        guard monitor.reviewName == nil, !monitor.loadingRecording else { return nil }
+        return RangeActions(brush: $brush) { selection in
+            guard monitor.reviewName == nil, !monitor.loadingRecording, monitor.ready,
+                  !monitor.clearing, monitor.inspection == nil else { return }
+            open(.all, nil)
+            monitor.inspection = .init(id: selection.center, selection: selection)
+        }
+    }
+
+    private func inspect(_ date: Date) {
+        guard monitor.reviewName == nil, !monitor.loadingRecording, monitor.ready,
+              !monitor.clearing, monitor.inspection == nil else { return }
+        open(.all, nil)
+        monitor.inspection = .init(id: date)
+    }
+
     private func metrics(_ trace: Timeline, _ left: TraceKind, _ right: TraceKind) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: 13) {
@@ -98,9 +116,15 @@ struct QuickPanel: View {
                 metric(right, trace: trace)
             }
             HStack {
-                Text("5 minutes ago")
-                Spacer()
-                Text(monitor.paused ? "Paused" : "Latest")
+                if let selection = brush?.selection {
+                    Text(selection.timeLabel)
+                    Spacer()
+                    Text(selection.durationLabel).fontWeight(.semibold)
+                } else {
+                    Text("5 minutes ago")
+                    Spacer()
+                    Text(monitor.paused ? "Paused" : "Latest")
+                }
             }.font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -128,14 +152,11 @@ struct QuickPanel: View {
                 Text("Local link speed").font(.caption).foregroundStyle(.secondary)
             }
             TracePlot(timeline: trace, kind: kind, level: monitor.level, cursor: nil,
-                      hover: { _ in }, select: { date in
-                          guard monitor.reviewName == nil, !monitor.loadingRecording else { return }
-                          open(section, nil)
-                          monitor.inspection = .init(id: date)
-                      }, compact: true, missing: kind.traffic && !monitor.trafficEnabled ? "Traffic off" : nil)
+                      hover: { _ in }, select: inspect, compact: true,
+                      missing: kind.traffic && !monitor.trafficEnabled ? "Traffic off" : nil, ranges: ranges)
                 .frame(height: 48)
                 .disabled(monitor.reviewName != nil)
-                .help(monitor.reviewName == nil ? "Inspect 15 seconds here" : "A CSV is open in the dashboard")
+                .help(monitor.reviewName == nil ? "Click for 15 seconds or drag to select a range" : "A CSV is open in the dashboard")
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -156,17 +177,17 @@ struct QuickPanel: View {
             ReplyHistory(rows: trace.rows, start: trace.start, end: trace.end, count: 60).frame(height: 23)
                 .overlay {
                     GeometryReader { geo in
-                        Color.clear.contentShape(Rectangle()).onTapGesture { point in
-                            guard monitor.reviewName == nil, !monitor.loadingRecording else { return }
+                        Color.clear.modifier(GraphInteraction(timeline: trace, kind: .router, leading: 0,
+                                                              width: max(1, geo.size.width), ranges: ranges) { point in
                             let fraction = min(1, max(0, point.x / max(1, geo.size.width)))
                             let column = min(59, Int(fraction * 60))
                             let date = trace.start.addingTimeInterval((Double(column) + 0.5) * 5)
-                            open(.overview, nil)
-                            monitor.inspection = .init(id: date)
-                        }
+                            inspect(date)
+                        })
                     }
                 }
-                .help("Inspect the 15 seconds around a router check")
+                .disabled(monitor.reviewName != nil)
+                .help("Click a router check for 15 seconds or drag to select a range")
             HStack {
                 Text(summary.p95.map { "95% within " + Sample.ms($0, summary: true) + " ms" } ?? "No reply times")
                     .help("About 95 in 100 router replies arrived within this time. Lower is faster.")

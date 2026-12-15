@@ -48,6 +48,7 @@ struct TracePlot: View {
     var compact = false
     var missing: String?
     var actions: Actions?
+    var ranges: RangeActions?
     @State private var pointedTime: Date?
     private var gutter: CGFloat { compact ? 3 : 38 }
     private var trailing: CGFloat { compact ? 4 : 9 }
@@ -112,8 +113,10 @@ struct TracePlot: View {
                     }
                 }
             }
-            .contentShape(Rectangle())
+            .modifier(GraphInteraction(timeline: timeline, kind: kind, leading: gutter, width: width,
+                                       ranges: ranges) { select(lookup($0)) })
             .onContinuousHover { phase in
+                guard ranges?.brush == nil else { return }
                 switch phase {
                 case let .active(point):
                     let date = lookup(point)
@@ -122,12 +125,14 @@ struct TracePlot: View {
                 case .ended: hover(nil)
                 }
             }
-            .onTapGesture { point in select(lookup(point)) }
             .contextMenu {
                 if let actions, let date = pointedTime ?? cursor ?? timeline.rows.last?.time,
                    date >= timeline.start && date <= timeline.end {
                     Text(date.formatted(.dateTime.day().month(.abbreviated).hour().minute().second()))
                     Button("Inspect 15 seconds") { select(date) }
+                    if let ranges, let whole = GraphSelection(kind: kind, timeline: timeline, from: 0, to: 1) {
+                        Button("Inspect visible range") { ranges.inspect(whole) }
+                    }
                     if let sample = timeline.nearest(to: date) {
                         Button("Show in a 5-minute window") { actions.zoom(sample.time) }
                         if let flags = actions.flags {
@@ -145,6 +150,11 @@ struct TracePlot: View {
         .accessibilityHint(kind.explanation)
         .accessibilityAction(named: Text("Inspect reading")) {
             if let date = cursor ?? timeline.rows.last?.time { select(date) }
+        }
+        .accessibilityActions {
+            if let ranges, let whole = GraphSelection(kind: kind, timeline: timeline, from: 0, to: 1) {
+                Button("Inspect visible range") { ranges.inspect(whole) }
+            }
         }
     }
 
@@ -353,10 +363,11 @@ struct TimeScale: View {
     var body: some View {
         GeometryReader { geo in
             let w = max(0, geo.size.width - 47)
-            let divisions = w < 320 ? 2 : 4
+            let divisions = w < 320 || timeline.duration < 10 ? 2 : 4
             ForEach(0...divisions, id: \.self) { i in
                 let t = timeline.start.addingTimeInterval(Double(i) * timeline.duration / Double(divisions))
-                Text(t.formatted(timeline.duration <= 360 ? .dateTime.hour().minute().second() : .dateTime.hour().minute()))
+                Text(t.formatted(timeline.duration < 10 ? .dateTime.hour().minute().second().secondFraction(.fractional(1)) :
+                                 timeline.duration <= 360 ? .dateTime.hour().minute().second() : .dateTime.hour().minute()))
                     .font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.secondary)
                     .fixedSize()
                     .position(x: 38 + w * CGFloat(i) / CGFloat(divisions) + (i == 0 ? 13 : i == divisions ? -19 : 0), y: 7)

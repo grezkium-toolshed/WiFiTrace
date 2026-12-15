@@ -27,7 +27,19 @@ Imagine a service starts helpers every minute, but slow replies occur every five
 
 ## Reading the graphs
 
+**All graphs** opens by default. Drag left or right across a graph to highlight the same time range on every row. The time axis holds still while you drag. Press Escape to cancel or release to open the inspector. Right-click a dashboard graph and choose **Inspect visible range** to review the entire time axis.
+
+![A selection on Router delay lines up with noise, signal, clarity, link rate, traffic and CPU](range-selection.png)
+
+The inspector takes a snapshot of the selected interval. It includes readings and known events at both edges. Missing readings stay blank. The summary describes the graph you dragged on. Click a low or high value to jump to its time. **Typical** is the median of the available values. Router timeouts appear separately and never count as a reply time. Click the timeout count to locate the first one.
+
+Use **Events**, **Apps**, **Devices** and **Readings** to check what changed. Select **Inspect 15 seconds** to examine an individual point, then **Back to range** to return. Reopen the range to include events that arrived late. Quick View supports the same gestures on its live graphs. When a CSV review is open, its own dashboard stays separate from Quick View’s live readings.
+
+### Inspect one point
+
 Click a chart to open a 15-second window. Each side covers 7.5 seconds and the selected instant belongs to the second half for app comparisons. A click on a dense graph picks a measurement near the clicked height, which keeps short spikes reachable when a graph column holds many samples. Select an event to align the graphs with its timestamp. A reading can be up to 3.5 seconds away. The footer shows the actual sample time. A late log result keeps its original event time.
+
+![A 15-second view with the event list next to the aligned readings](inspector.png)
 
 **Center here** moves the window to the selection. The arrows move 15 seconds at a time. **Show on chart** returns to the selected point in a five-minute range. **Done** returns to the previous view. A partial window means the recording ends early, starts late or has an internal gap. Live windows can fill in as the next few samples arrive.
 
@@ -35,7 +47,7 @@ The purple bar under the noise graph means an external display was active. Purpl
 
 ### Reading guides
 
-Click **Good / Review / Poor** above the graphs or in the 15-second inspector to see the ranges. A green check means good, a yellow triangle means review and a red cross means poor. Each rating describes one measurement. For example, −75 dBm noise is high, but a −42 dBm signal still gives 33 dB of clarity. Always check the delay and clarity alongside noise.
+Click **Good / Review / Poor** above the graphs or in either inspector to see the ranges. A green check means good, a yellow triangle means review and a red cross means poor. Each rating describes one measurement. For example, −75 dBm noise is high, but a −42 dBm signal still gives 33 dB of clarity. Always check the delay and clarity alongside noise.
 
 On the noise, signal strength, clarity (SNR) and router delay graphs, the fill matches the line’s rating and fades toward the bottom. Gaps and dashes mean no reading. Each column keeps the worst rating in it when zoomed out. Select a point to check the individual sample. The Wi-Fi link rate, transfer rates and CPU graphs keep their own colors because a high value can be normal.
 
