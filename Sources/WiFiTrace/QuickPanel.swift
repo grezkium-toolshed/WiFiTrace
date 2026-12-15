@@ -10,6 +10,17 @@ struct MenuPreferences: View {
     }
 }
 
+struct SupportLink: View {
+    var body: some View {
+        if let page = URL(string: "https://buymeacoffee.com/Grezak") {
+            Link(destination: page) {
+                Label("Buy Me a Coffee", systemImage: "cup.and.saucer")
+            }
+            .help("Support WiFiTrace at buymeacoffee.com in your browser")
+        }
+    }
+}
+
 /// A live reading stays independent of the full window's time range and CSV.
 struct QuickPanel: View {
     @Bindable var monitor: Monitor
@@ -78,6 +89,8 @@ struct QuickPanel: View {
                 Toggle("Measure router delay", isOn: $monitor.probeEnabled)
                 Toggle("Measure Wi-Fi traffic", isOn: $monitor.trafficEnabled)
                 Toggle("Record app, process and device activity", isOn: $monitor.recordActivity)
+                Divider()
+                SupportLink()
                 Divider()
                 Button("Quit WiFiTrace") { NSApp.terminate(nil) }
             } label: { Image(systemName: "gearshape") }

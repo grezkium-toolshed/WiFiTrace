@@ -39,3 +39,5 @@ Time flags expire with history. App flags and nicknames are local preferences un
 - **Copy summary** in **Timings** excludes names by default. Including them takes an explicit choice.
 
 Review all timestamps, labels and display details before sharing an export or screenshot. Use synthetic data for public issue reports.
+
+**Buy Me a Coffee** in the dashboard and Quick View menus opens the creator’s page in your browser only when you choose it. The link contains no measurements, identifiers or tracking parameters. The website has its own privacy practices.

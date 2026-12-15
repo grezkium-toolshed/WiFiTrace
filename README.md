@@ -75,3 +75,7 @@ See [the investigation guide](Docs/Investigating.md) for graph markers, threshol
 ## Contribute
 
 Report a reproducible symptom and the expected graph or reading. Use synthetic data for examples. [Contributing](CONTRIBUTING.md) explains how to build, test and protect private information.
+
+## Support WiFiTrace
+
+If WiFiTrace helped you track down a connection problem, you can [buy me a coffee](https://buymeacoffee.com/Grezak). WiFiTrace is free and open source. All features are available to everyone.

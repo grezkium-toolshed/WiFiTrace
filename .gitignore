@@ -21,6 +21,12 @@ AGENTS.override.md
 *.dmg.sha256
 *.app/
 *.p12
+*.p8
+*.pfx
+*.cer
+*.certSigningRequest
+*.key
+*.pem
 *.mobileprovision
 .env
 .env.*

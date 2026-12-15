@@ -326,6 +326,8 @@ struct Dashboard: View {
                 }
                 Divider()
                 Button("How to read the charts") { showGuide = true }
+                SupportLink()
+                Divider()
                 Button("Clear history…", role: .destructive) { monitor.clear() }
                     .disabled(!monitor.ready || monitor.clearing || monitor.reviewName != nil)
                 Divider()
