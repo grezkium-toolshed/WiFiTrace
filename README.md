@@ -1,6 +1,6 @@
 # WiFiTrace
 
-**What changed when my Wi-Fi slowed down?** WiFiTrace is a native Mac menu bar app that puts Wi-Fi noise, signal and router replies on the same timeline. Drag across a graph to compare readings before and after a change, or click a spike for the surrounding 15 seconds.
+WiFiTrace is a free Mac menu bar app. If a call breaks up at 10:45, you can go back to 10:45 and see whether the signal dropped, the background noise went up or the router took longer than usual to reply.
 
 [**Download WiFiTrace 1.5.0 for Mac (.dmg)**](https://github.com/grezkium-toolshed/WiFiTrace/releases/download/v1.5.0/WiFiTrace-1.5.0.dmg) · [SHA-256 checksum](https://github.com/grezkium-toolshed/WiFiTrace/releases/download/v1.5.0/WiFiTrace-1.5.0.dmg.sha256) · [Release notes](https://github.com/grezkium-toolshed/WiFiTrace/releases/tag/v1.5.0)
 
@@ -8,26 +8,93 @@ macOS 14 or later · Apple silicon and Intel · [MIT license](LICENSE)
 
 ## Install WiFiTrace
 
-1. If WiFiTrace is already running, right-click its menu bar icon and choose **Quit WiFiTrace**. Closing the dashboard leaves the recorder running.
-2. Open the downloaded disk image and drag **WiFiTrace** to **Applications**.
-3. Eject the disk image and open **WiFiTrace** from **Applications**. The dashboard opens on **All graphs** with live readings.
+1. If WiFiTrace is running, right-click its menu bar icon and choose **Quit WiFiTrace**.
+2. Open the DMG, drag **WiFiTrace** to **Applications** and eject the disk image.
+3. Open **WiFiTrace** from **Applications**. You can close the window and leave it recording in the menu bar.
 
-The download is signed with Developer ID and notarized by Apple. WiFiTrace runs without an account, login item or privileged helper.
+The app is signed with Developer ID and notarized by Apple. If macOS asks for [Local Network access](https://support.apple.com/guide/mac-help/control-access-to-your-local-network-on-mac-mchla4f49138/mac), it’s for the check WiFiTrace sends to your router every two seconds. Turn off **… → Measure router delay** if you only want the Wi-Fi readings.
 
-WiFiTrace checks the local Wi-Fi router every two seconds when a suitable IPv4 route is available. If macOS asks for [Local Network access](https://support.apple.com/guide/mac-help/control-access-to-your-local-network-on-mac-mchla4f49138/mac), this is what the check is for. You can turn off **… → Measure router delay** and keep the signal and noise graphs. Ethernet, a VPN or an IPv6-only network can leave router timing unavailable.
+## Why I built WiFiTrace
 
-### Keeping WiFiTrace up to date
+My Teams calls kept breaking up at home. Was my Mac connecting to the mesh node downstairs? Did the router need an update?
 
-**Using 1.4.1 or earlier?** Install 1.5.0 once from the DMG above to get in-app updates.
+It took me a while to get around to unplugging the HDMI cable. The picture on the monitor was perfectly fine.
 
-WiFiTrace asks once whether to check GitHub daily. Choose **Manual Only** or **Check Daily**. You can change this later in the dashboard’s **…** menu or by right-clicking the menu bar icon. Choosing **Check for Updates…** dismisses the question and checks once without changing your daily setting.
+Within seconds the Wi-Fi noise dropped. I plugged the cable back in and the noise came back. A tug on the cable had bent the connection months earlier. I still don’t know whether it was the cable, the port or a bit of both. The Wi-Fi has been stable so far on the other HDMI port.
 
-When a newer version is available, the dashboard and Quick View show a banner, and an arrow appears in the menu bar. Choose **Review…** to see the release, then **Review & Install…** to open the installer. You decide when to restart. Hiding or skipping a release silences reminders for that version. A newer release brings the banner back.
+That’s why you can drag across a graph and compare what happened before and after a change.
+
+## Reading the graphs
+
+In the example below, **Signal clarity (SNR)** dips twice. The first time, the signal gets weaker. The second time, the signal stays strong but the background noise rises. Both times the router takes longer to reply.
+
+![Two drops in signal clarity, one when the signal weakens and one when noise rises](Docs/all-graphs.png)
+
+| Reading | What to look for |
+| --- | --- |
+| Signal strength | Higher is better. −55 dBm is stronger than −75 dBm. |
+| Wi-Fi noise | Lower is better. −95 dBm is quieter than −75 dBm. |
+| Signal clarity (SNR) | A bigger gap is better. A signal of −60 dBm and noise of −90 dBm give you 30 dB of clarity. |
+| Router delay | Lower is better. A reply in 6 ms is quick. A red triangle means the check timed out. |
+
+Green means good, yellow is worth a look and red means poor. A dash means there’s no reading. Click **Good / Review / Poor** above the graphs to see [where the colors change](Docs/reading-ranges.png).
+
+The router check covers the trip from your Mac to your router and back, including any mesh link. Your internet connection can still be slow even when the router replies quickly. Ethernet, a VPN or an IPv6-only network can leave this graph blank.
 
 <details>
-<summary>Advanced users · Build from source</summary>
+<summary>See Overview and Quick View in the menu bar</summary>
 
-Use Xcode with Swift 6. Swift Package Manager downloads the checksum-pinned [Sparkle](https://sparkle-project.org/) update framework. Quit any running copy before rebuilding its app bundle.
+<img src="Docs/overview.png" alt="Overview compares noise with router delay and display changes" width="64%"> <img src="Docs/quick-view.png" alt="Quick View in the menu bar showing a recurrent delay" width="33%">
+</details>
+
+## Find the moment a call stuttered
+
+- **Click a spike** to see the surrounding 15 seconds.
+- **Drag across a graph** to select the same period on every row. Click a high or low reading to jump to it.
+- Open **Events**, **Apps**, **Devices** or **Readings**. Select an event to line it up with the graphs.
+
+![A selected stretch of the router delay graph with a timeout and the events around it](Docs/range-inspector.png)
+
+## Did disconnecting a display help?
+
+Click **Mark** when you make a change. It’s handy when you swap cables or ports and your Mac still sees the same monitor.
+
+Drag across the change, choose **Compare** and check **Split at**. Pick an event or click the graph to move the split. **Skip 10 s on each side** leaves out the time it took to make the change.
+
+![Example comparison with a 17 dB drop in noise and a 2 dB increase in signal strength](Docs/range-comparison.png)
+
+In this example, the signal barely changed. Noise fell from −74 to −91 dBm, which is **17 dB quieter**. All 26 checks after the change got a reply.
+
+The **Also recorded** row is worth a look. The USB hub disconnected and the audio output changed too. Try the display on its own and [compare the readings again](Docs/Investigating.md#compare-within-the-selected-range).
+
+## What if it happens every five minutes?
+
+Open **Timings**. If the same app seems to start just before every delay, check how often it also starts when the Wi-Fi is fine.
+
+Turn on **… → Record local app, process and device activity**. In **Apps**, choose **All** and expand an entry to compare readings before and after launch. **Activity → Devices** shows when peripherals came and went.
+
+See [how to investigate recurring delays](Docs/Investigating.md#recurring-delays), including how to check for Wi-Fi scans.
+
+## Privacy
+
+WiFiTrace keeps 24 hours of readings on your Mac. It starts with Wi-Fi and display readings, total Wi-Fi traffic and router checks. Recording app, process and device names is off by default.
+
+WiFiTrace doesn’t start Wi-Fi scans, inspect packets, record audio or log keystrokes. There are no analytics. Optional update checks contact GitHub without sending your readings.
+
+**Clues → Connection summary** and CSV exports leave out app and accessory names. Check the times and details before sharing. [What does WiFiTrace save and how do I clear it?](Docs/Privacy.md)
+
+## Keeping WiFiTrace up to date
+
+If you’re using 1.4.1 or earlier, install the DMG above once to get in-app updates.
+
+Choose **Manual Only** or **Check Daily**. You can change this later in the **…** menu. **Check for Updates…** checks GitHub once and dismisses the question without changing your preference.
+
+When the update banner appears, choose **Review…**, then **Review & Install…** when you’re ready. Hiding or skipping a version stops reminders until the next release.
+
+<details>
+<summary>Build from source (advanced)</summary>
+
+Use Xcode with Swift 6. Swift Package Manager downloads [Sparkle](https://sparkle-project.org/) for in-app updates. Quit WiFiTrace before rebuilding it.
 
 ```sh
 swift test --jobs 4
@@ -35,79 +102,14 @@ swift test --jobs 4
 open dist/WiFiTrace.app
 ```
 
-This creates a locally signed app. See [building a disk image](Docs/Distribution.md) for a universal Mac build and distribution instructions.
+This builds a locally signed app. For a build that runs on both Apple silicon and Intel, see [Building a Mac disk image](Docs/Distribution.md).
 
 </details>
-
-## Why I built WiFiTrace
-
-I was trying to figure out why my Teams calls kept breaking up at home. Was the signal weak? Was my Mac switching between mesh access points? Did the router need an update?
-
-Then I unplugged the HDMI cable. The Wi-Fi noise dropped.
-
-A tug on the cable had bent the connection months earlier, but the monitor still worked. Switching to another HDMI port on the same monitor made the Wi-Fi steadier. I couldn’t tell whether the cable or the port was responsible, but I finally had a change I could repeat.
-
-That’s why you can drag across a graph and compare the readings on either side of a change. Try it the next time you unplug a cable, move a dock or close a door.
-
-![The All graphs dashboard shows two drops in signal clarity, one during weak signal and one during high noise](Docs/all-graphs.png)
-
-*All screenshots use synthetic readings.* Follow the two red dips in **Signal clarity (SNR)**. During the first, signal strength drops while noise stays low. During the second, noise rises while the signal stays strong. The router takes longer to reply both times.
-
-## Find the moment a call stuttered
-
-1. The dashboard opens on **All graphs**. Choose a span from five minutes to a day. Click a graph label to expand it or choose **Overview** for noise and router delay. Closing the dashboard keeps the recorder running.
-2. Click **Mark** when something happens. A manual marker is useful when a cable or port swap leaves the display mode unchanged.
-3. **Drag across a graph** to highlight the same interval on every row. Release to review the selected graph’s low, median and high readings. Click an extreme or a timeout to jump to it. Right-click a dashboard graph for **Inspect visible range**, zoom and flags.
-4. Choose **Events**, **Apps**, **Devices** or **Readings** to see what happened. Click a point and choose **Inspect 15 seconds** to look closer, then **Back to range**. A single click on a dashboard graph opens the 15-second view directly.
-5. Choose **Compare** in the range inspector to see the two sides of a change. For recurring issues, check **Timings**. Use **Clues** to preview a **Connection summary** before copying it.
-
-![A selected router delay interval with reply times, a timeout and recorded events](Docs/range-inspector.png)
-
-## Did disconnecting a display help?
-
-Drag from a little before the change to a little after it. Choose **Compare** and check **Split at**. Select a different event, click the graph or use the arrows to move the split. **Skip 10 s on each side** leaves out the brief transition. **Back to range** returns to the same selection.
-
-![A synthetic display change with noise, signal, clarity, router delay and missed checks side by side](Docs/range-comparison.png)
-
-In this example, noise fell from −74 to −91 dBm. That is **17 dB quieter**. Signal strength barely changed. Clarity improved and the router stopped missing checks. The USB hub and audio route also changed, so repeat the test with one variable at a time. See [how the comparison works](Docs/Investigating.md#compare-within-the-selected-range).
-
-## Read the numbers
-
-Click the **Good / Review / Poor** key above the graphs to see the [reading ranges](Docs/reading-ranges.png). A green check means good, a yellow triangle means worth reviewing and a red cross means poor. Each reading gets its own rating. A dash means no data.
-
-| Measurement | Which way is better? | Example |
-| --- | --- | --- |
-| Signal strength | Closer to zero is stronger | −55 dBm is stronger than −75 dBm. |
-| Background noise | More negative is quieter | −95 dBm is quieter than −75 dBm. |
-| Signal clarity, also called SNR | A bigger gap is better | Signal of −60 dBm and noise of −90 dBm give 30 dB of clarity. |
-| Router delay | Lower is faster | 6 ms means a local round trip took six milliseconds. |
-
-A strong signal can still be hard to hear above nearby noise. Compare the three Wi-Fi readings with the actual router replies. WiFiTrace measures the local path, which can include a mesh link. Internet speed, call quality and the physical source of interference remain outside this measurement.
-
-<details>
-<summary>See Overview and the menu bar view</summary>
-
-<img src="Docs/overview.png" alt="Overview compares noise with router delay and display changes" width="64%"> <img src="Docs/quick-view.png" alt="Quick View in the menu bar showing a recurrent delay" width="33%">
-</details>
-
-## Look for a pattern
-
-Enable **Record local app, process and device activity** under **…** to see app starts, parent processes, CPU use and device changes. In **Apps**, choose **All** to search for a helper that ran without a stall. Expand an entry to compare typical readings before and after a launch. **Activity → Devices** shows recorded peripheral changes. **Timings** checks whether a recurring delay and a suspected trigger also occur at other times.
-
-See [the investigation guide](Docs/Investigating.md) for graph markers, thresholds, scan requests and the evidence behind each finding.
-
-## Privacy
-
-- A rolling day of readings stays on your Mac. New installations start with radio and display readings, aggregate Wi-Fi traffic and a small check to the local router. Named activity is opt-in. You can turn each optional sensor off.
-- WiFiTrace does not start Wi-Fi scans, inspect packets, collect audio or record keystrokes. There are no analytics or automatic uploads.
-- Optional update checks contact GitHub. Wi-Fi history and activity stay on your Mac.
-- The connection summary and CSV omit app and accessory names. Review times and measurements before sharing. Timings has a separate option to include names.
-- See [what is stored and how to clear it](Docs/Privacy.md).
 
 ## Contribute
 
-Report a reproducible symptom and the expected graph or reading. Use synthetic data for examples. [Contributing](CONTRIBUTING.md) explains how to build, test and protect private information.
+Found a bug? Tell us what you clicked, what you expected and what you saw. Please keep personal logs private. [How to report an issue or contribute code](CONTRIBUTING.md)
 
 ## Support WiFiTrace
 
-If WiFiTrace helped you track down a connection problem, you can [buy me a coffee](https://buymeacoffee.com/Grezak). WiFiTrace is free and open source. All features are available to everyone.
+WiFiTrace is free and open source. If it helped you track down a connection problem, you can [buy me a coffee](https://buymeacoffee.com/Grezak).
