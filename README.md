@@ -2,7 +2,7 @@
 
 **What changed when my Wi-Fi slowed down?** WiFiTrace is a native Mac menu bar app that puts Wi-Fi noise, signal and router replies on the same timeline. Drag across a graph to compare readings before and after a change, or click a spike for the surrounding 15 seconds.
 
-[**Download WiFiTrace 1.4.1 for Mac (.dmg)**](https://github.com/grezkium-toolshed/WiFiTrace/releases/download/v1.4.1/WiFiTrace-1.4.1.dmg) · [SHA-256 checksum](https://github.com/grezkium-toolshed/WiFiTrace/releases/download/v1.4.1/WiFiTrace-1.4.1.dmg.sha256) · [Release notes](https://github.com/grezkium-toolshed/WiFiTrace/releases/tag/v1.4.1)
+[**Download WiFiTrace 1.5.0 for Mac (.dmg)**](https://github.com/grezkium-toolshed/WiFiTrace/releases/download/v1.5.0/WiFiTrace-1.5.0.dmg) · [SHA-256 checksum](https://github.com/grezkium-toolshed/WiFiTrace/releases/download/v1.5.0/WiFiTrace-1.5.0.dmg.sha256) · [Release notes](https://github.com/grezkium-toolshed/WiFiTrace/releases/tag/v1.5.0)
 
 macOS 14 or later · Apple silicon and Intel · [MIT license](LICENSE)
 
@@ -16,10 +16,18 @@ The download is signed with Developer ID and notarized by Apple. WiFiTrace runs 
 
 WiFiTrace checks the local Wi-Fi router every two seconds when a suitable IPv4 route is available. If macOS asks for [Local Network access](https://support.apple.com/guide/mac-help/control-access-to-your-local-network-on-mac-mchla4f49138/mac), this is what the check is for. You can turn off **… → Measure router delay** and keep the signal and noise graphs. Ethernet, a VPN or an IPv6-only network can leave router timing unavailable.
 
+### Keeping WiFiTrace up to date
+
+**Using 1.4.1 or earlier?** Install 1.5.0 once from the DMG above to get in-app updates.
+
+WiFiTrace asks once whether to check GitHub daily. Choose **Manual Only** or **Check Daily**. You can change this later in the dashboard’s **…** menu or by right-clicking the menu bar icon. Choosing **Check for Updates…** dismisses the question and checks once without changing your daily setting.
+
+When a newer version is available, the dashboard and Quick View show a banner, and an arrow appears in the menu bar. Choose **Review…** to see the release, then **Review & Install…** to open the installer. You decide when to restart. Hiding or skipping a release silences reminders for that version. A newer release brings the banner back.
+
 <details>
 <summary>Advanced users · Build from source</summary>
 
-Use Xcode with Swift 6. The app has no third-party dependencies. Quit any running copy before rebuilding its app bundle.
+Use Xcode with Swift 6. Swift Package Manager downloads the checksum-pinned [Sparkle](https://sparkle-project.org/) update framework. Quit any running copy before rebuilding its app bundle.
 
 ```sh
 swift test --jobs 4
@@ -92,6 +100,7 @@ See [the investigation guide](Docs/Investigating.md) for graph markers, threshol
 
 - A rolling day of readings stays on your Mac. New installations start with radio and display readings, aggregate Wi-Fi traffic and a small check to the local router. Named activity is opt-in. You can turn each optional sensor off.
 - WiFiTrace does not start Wi-Fi scans, inspect packets, collect audio or record keystrokes. There are no analytics or automatic uploads.
+- Optional update checks contact GitHub. Wi-Fi history and activity stay on your Mac.
 - The connection summary and CSV omit app and accessory names. Review times and measurements before sharing. Timings has a separate option to include names.
 - See [what is stored and how to clear it](Docs/Privacy.md).
 

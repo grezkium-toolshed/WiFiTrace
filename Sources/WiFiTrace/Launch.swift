@@ -5,6 +5,9 @@ import SwiftUI
 final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private static let configureMenuBar = Notification.Name("WiFiTrace.configureMenuBar")
     private let monitor = Monitor()
+    private let updates = SoftwareUpdates()
+    private let installer = UpdateInstaller()
+    private var updateWindow: NSWindow?
     private var statusItem: NSStatusItem!
     private var window: NSWindow!
     private var panel: NSPopover?
@@ -21,7 +24,9 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         makeMenu()
         monitor.quitApplication = { [weak self] in self?.quit() }
-        let view = NSHostingView(rootView: Dashboard(monitor: monitor))
+        updates.showWindow = { [weak self] in self?.showUpdates() }
+        installer.didSkip = { [weak self] version in self?.updates.skip(version) }
+        let view = NSHostingView(rootView: Dashboard(monitor: monitor).environment(updates))
         view.sizingOptions = []
         let frame = NSRect(x: 0, y: 0, width: 844, height: 690)
         window = NSWindow(contentRect: frame,
@@ -55,7 +60,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self else { return }
             showWindow()
             monitor.openFromPanel(module, pane: pane)
-        })
+        }.environment(updates))
         self.panel = panel
         let nc = NSWorkspace.shared.notificationCenter
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
@@ -67,6 +72,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         monitor.start()
         didLaunch = true
         openDashboard()
+        updates.start()
     }
 
     @objc private func statusBarResized(_ notification: Notification) {
@@ -86,6 +92,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         button.imagePosition = .imageLeading
         monitor.statusChanged = { [weak self] in self?.updateStatus() }
+        updates.statusChanged = { [weak self] in self?.updateStatus() }
         monitor.showPanel = { [weak self] in self?.togglePanel() }
         updateStatus()
     }
@@ -105,6 +112,28 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func mark() { if monitor.reviewName == nil { monitor.mark() } }
     @objc private func exportCSV() { showWindow(); monitor.export() }
     @objc private func toggleProbes() { monitor.probeEnabled.toggle() }
+    @objc private func checkUpdates() { updates.checkNow() }
+    @objc private func toggleDaily() { updates.setDaily(!updates.daily) }
+
+    @objc private func showUpdates() {
+        panel?.performClose(nil)
+        if updateWindow == nil {
+            let details = UpdateDetails(updates: updates) { [weak self] release in
+                guard let self, release == updates.available, !updates.checking, updates.failure == nil else { return }
+                updateWindow?.close()
+                installer.review(release)
+            }
+            let window = NSWindow(contentViewController: NSHostingController(rootView: details))
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.title = "WiFiTrace Updates"
+            window.center()
+            updateWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        updateWindow?.makeKeyAndOrderFront(nil)
+    }
+
     @objc private func quit() {
         panel?.close()
         panel = nil
@@ -164,6 +193,14 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             probes.state = monitor.probeEnabled ? .on : .off
             menu.addItem(probes)
             menu.addItem(.separator())
+            if let release = updates.reminder {
+                menu.addItem(item("Review WiFiTrace \(release.version)…", #selector(showUpdates)))
+            }
+            menu.addItem(item("Check for Updates…", #selector(checkUpdates)))
+            let daily = item("Check daily for updates", #selector(toggleDaily))
+            daily.state = updates.daily ? .on : .off
+            menu.addItem(daily)
+            menu.addItem(.separator())
             menu.addItem(item("Quit WiFiTrace", #selector(quit), "q"))
             statusItem.menu = menu
             statusItem.button?.performClick(nil)
@@ -201,7 +238,8 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if timedOut && monitor.menuMetric != .status { icon = "hourglass" }
         if let row, row.radio.state != .connected { icon = "wifi.slash" }
         if idle { title = ""; icon = "pause.circle" }
-        button.title = title.isEmpty ? "" : " " + title
+        let update = updates.reminder
+        button.title = (title.isEmpty ? "" : " " + title) + (update == nil ? "" : " ↑")
         if monitor.menuMetric == .graph && !idle && monitor.probeEnabled && row?.radio.state == .connected {
             button.image = historyImage()
         } else if monitor.menuMetric == .traffic && !idle && !timedOut && row?.radio.state == .connected {
@@ -218,6 +256,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let rhythm = monitor.pattern?.rhythm, let next = rhythm.next, rhythm.supported {
             hint = "\nRepeats about every \(rhythm.interval) · Check around \(next.formatted(.dateTime.hour().minute().second())). Open Timings for evidence."
         }
+        if let update { hint += "\nWiFiTrace \(update.version) is available." }
         button.toolTip = "WiFiTrace · " + status + hint + "\nClick for " +
             (monitor.directDashboard ? "the dashboard" : "Quick View") + ". Right-click for controls."
         button.setAccessibilityLabel("WiFiTrace. " + status + hint)
@@ -252,6 +291,7 @@ final class TraceApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menu = NSMenu()
         let main = NSMenu(title: "WiFiTrace")
         main.addItem(item("Open WiFiTrace", #selector(openDashboard), "o"))
+        main.addItem(item("Check for Updates…", #selector(checkUpdates)))
         main.addItem(item("Investigate Apps…", #selector(investigateApps)))
         main.addItem(item("Investigate Timings…", #selector(investigateTimings)))
         main.addItem(item("Mark next reading", #selector(mark), "m"))

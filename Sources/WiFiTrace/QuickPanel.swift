@@ -33,6 +33,7 @@ struct QuickPanel: View {
         let trace = brush?.timeline ?? Timeline(rows, end: rows.last?.time ?? Date(), fixedRange: true)
         VStack(alignment: .leading, spacing: 12) {
             header
+            UpdateNotice(compact: true)
             Picker("Live module", selection: $section) {
                 ForEach([LiveModule.overview, .radio, .traffic]) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented).labelsHidden()
@@ -90,6 +91,7 @@ struct QuickPanel: View {
                 Toggle("Measure Wi-Fi traffic", isOn: $monitor.trafficEnabled)
                 Toggle("Record app, process and device activity", isOn: $monitor.recordActivity)
                 Divider()
+                UpdateMenuItems()
                 SupportLink()
                 Divider()
                 Button("Quit WiFiTrace") { monitor.quitApplication() }

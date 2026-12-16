@@ -47,6 +47,7 @@ struct Dashboard: View {
             }
         }
         .id(monitor.sourceID)
+        .safeAreaInset(edge: .top, spacing: 0) { UpdateNotice() }
         .disabled(monitor.loadingRecording)
         .onChange(of: monitor.span) { clearIfOutside() }
         .onChange(of: monitor.inspectingUntil) { clearIfOutside() }
@@ -326,6 +327,7 @@ struct Dashboard: View {
                 }
                 Divider()
                 Button("How to read the charts") { showGuide = true }
+                UpdateMenuItems()
                 SupportLink()
                 Divider()
                 Button("Clear history…", role: .destructive) { monitor.clear() }

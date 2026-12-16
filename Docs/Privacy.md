@@ -27,6 +27,16 @@ Process sampling considers the current login and root-owned services. A short jo
 
 The recorder does not save raw system logs, command lines, screen contents or meeting details. Its history has no fields for Wi-Fi names, IP or MAC addresses, USB serial numbers or display identifiers. Process and device identifiers needed for matching stay in memory. An app, service or device label can itself contain a name or other identifying text. Treat these labels as private.
 
+## Software updates
+
+In version 1.5.0 and later the dashboard asks once about daily checks. **Manual Only** or closing the app without answering leaves scheduled checks off. Choosing **Check for Updates…** dismisses the question and checks once, leaving your daily preference unchanged. You can turn **Check daily for updates** on or off from the dashboard, Quick View or the menu bar.
+
+Checks request the latest public release of [WiFiTrace on GitHub](https://github.com/grezkium-toolshed/WiFiTrace/releases) over HTTPS. GitHub receives the connection’s IP address and normal request headers. WiFiTrace sends no readings, activity, device names, network identifiers, account credentials or analytics. The preference, check times and latest version information are saved locally, separately from measurement history.
+
+With daily checks enabled, WiFiTrace checks while running when at least 24 hours have passed since the previous attempt. Manual checks also reset this timer. A failed check can be retried manually. There is no separate background service when WiFiTrace is closed.
+
+Choosing **Review & Install…** asks [Sparkle](https://sparkle-project.org/) to fetch the signed update feed for that version. Confirming installation downloads the signed disk image from GitHub’s release infrastructure. System profiling and unattended installation are disabled. **View Release** opens the public release page in your browser. Hiding or skipping a release saves its version locally. You can still find it with a manual check.
+
 ## Retention and sharing
 
 History lives at `~/Library/Application Support/WiFiTrace/history.sqlite`. WiFiTrace prunes entries older than 24 hours at startup and while sampling. Pausing, quitting and sleep can leave gaps and delay pruning. Turning off a sensor stops new collection. Existing entries remain visible until pruned or cleared.

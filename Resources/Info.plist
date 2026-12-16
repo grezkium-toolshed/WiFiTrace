@@ -8,8 +8,20 @@
   <key>CFBundleExecutable</key><string>WiFiTrace</string>
   <key>CFBundleIdentifier</key><string>local.wifitrace.monitor</string>
   <key>CFBundleIconFile</key><string>WiFiTrace</string>
-  <key>CFBundleVersion</key><string>11</string>
-  <key>CFBundleShortVersionString</key><string>1.4.1</string>
+  <key>CFBundleVersion</key><string>13</string>
+  <key>CFBundleShortVersionString</key><string>1.5.0</string>
+  <key>SUFeedURL</key><string>https://github.com/grezkium-toolshed/WiFiTrace/releases/latest/download/appcast.xml</string>
+  <key>SUPublicEDKey</key><string>7h85uDQbaHmG7pgC6Xms1dE3PnxERoV84HK0RDJsupk=</string>
+  <key>SUEnableAutomaticChecks</key><false/>
+  <key>SUAllowsAutomaticUpdates</key><false/>
+  <key>SUAutomaticallyUpdate</key><false/>
+  <key>SUEnableSystemProfiling</key><false/>
+  <key>SUVerifyUpdateBeforeExtraction</key><true/>
+  <key>SURequireSignedFeed</key><true/>
+  <key>SUSignedFeedFailureExpirationInterval</key><integer>0</integer>
+  <key>SURequireFeedBundleIdentifier</key><true/>
+  <key>SUAllowsKeyRotationBeforeExtraction</key><false/>
+  <key>SUAllowsPackageUpdates</key><false/>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>

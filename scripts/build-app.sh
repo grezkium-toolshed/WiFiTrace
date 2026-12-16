@@ -2,15 +2,20 @@
 set -euo pipefail
 
 usage() {
-    echo 'Usage: scripts/build-app.sh [--universal] [--output-dir DIRECTORY]' >&2
+    echo 'Usage: scripts/build-app.sh [--universal] [--output-dir DIRECTORY] [--identity DEVELOPER_ID]' >&2
     exit 2
 }
 
 universal=false
 output=
+identity=-
 while (( $# )); do
     case "$1" in
         --universal) universal=true ;;
+        --identity)
+            [[ -n "${2:-}" ]] || usage
+            identity=$2
+            shift ;;
         --output-dir)
             [[ -n "${2:-}" ]] || usage
             output=$2
@@ -22,10 +27,15 @@ while (( $# )); do
 done
 
 cd "$(dirname "$0")/.."
+source scripts/bundle-links.sh
+if [[ "$identity" != - && ( -z "$output" || "$universal" != true ) ]]; then
+    echo 'Developer ID builds require --universal and a fresh --output-dir.' >&2
+    exit 2
+fi
 app="${output:-$PWD/dist}/WiFiTrace.app"
 if [[ -e "$app" || -L "$app" ]]; then
     # Only the default local build may refresh an existing installation.
-    if [[ -n "$output" || -L "$app" || -n "$(find "$app" -type l -print -quit)" ]] ||
+    if [[ -n "$output" ]] || ! check_bundle_links "$app" ||
        [[ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" != local.wifitrace.monitor ]]; then
         echo "Refusing to replace $app." >&2
         exit 1
@@ -60,17 +70,52 @@ fi
 lipo -info "$temp/WiFiTrace"
 
 bundle="$temp/WiFiTrace.app"
-if [[ -d "$app" ]]; then
-    bundle="$app"
-fi
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 install -m 644 .build/WiFiTrace.icns LICENSE "$bundle/Contents/Resources/"
+licenses=(.build/artifacts/*/Sparkle/LICENSE)
+[[ ${#licenses[@]} == 1 && -f "${licenses[0]}" ]]
+install -m 644 "${licenses[0]}" "$bundle/Contents/Resources/Sparkle-LICENSE"
 install -m 644 Resources/Info.plist "$bundle/Contents/Info.plist"
 mv -f "$temp/WiFiTrace" "$bundle/Contents/MacOS/WiFiTrace"
 plutil -lint "$bundle/Contents/Info.plist"
-codesign --force --sign - --timestamp=none "$bundle"
-codesign --verify --strict --verbose=2 "$bundle"
-if [[ "$bundle" != "$app" ]]; then
-    mv "$bundle" "$app"
+# The non-sandboxed app uses Sparkle's in-process downloader. Leave out
+# optional XPC services, headers, debug symbols and development tools.
+framework="$bundle/Contents/Frameworks/Sparkle.framework"
+runtime="$framework/Versions/B"
+original="$bin/Sparkle.framework/Versions/B"
+mkdir -p "$runtime"
+install -m 755 "$original/"{Autoupdate,Sparkle} "$runtime/"
+for part in Resources Updater.app; do
+    ditto --norsrc --noextattr --noacl "$original/$part" "$runtime/$part"
+done
+ln -s B "$framework/Versions/Current"
+for part in Sparkle Autoupdate Updater.app Resources; do
+    ln -s "Versions/Current/$part" "$framework/$part"
+done
+check_bundle_links "$bundle"
+if $universal; then
+    for binary in Sparkle Autoupdate Updater.app/Contents/MacOS/Updater; do
+        for arch in arm64 x86_64; do
+            lipo "$runtime/$binary" -verify_arch "$arch"
+        done
+    done
+fi
+
+sign=(--force --sign "$identity")
+if [[ "$identity" == - ]]; then
+    sign+=(--timestamp=none)
+else
+    sign+=(--options runtime --timestamp)
+fi
+for part in "$runtime/Autoupdate" "$runtime/Updater.app" "$framework" "$bundle"; do
+    codesign "${sign[@]}" "$part"
+done
+codesign --verify --deep --strict --all-architectures --verbose=2 "$bundle"
+if [[ -d "$app" ]]; then
+    mv "$app" "$temp/previous.app"
+fi
+if ! mv "$bundle" "$app"; then
+    if [[ -d "$temp/previous.app" ]]; then mv "$temp/previous.app" "$app"; fi
+    exit 1
 fi
 printf 'Ready at %s\n' "$app"

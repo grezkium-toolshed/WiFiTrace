@@ -14,7 +14,7 @@ output="$PWD/dist/$version"
 (cd "$output" && shasum -a 256 -c "WiFiTrace-$version.dmg.sha256")
 ```
 
-The app script generates the icon, builds both Apple silicon and Intel slices, strips a private copy and applies an ad hoc local signature. The disk image script stages the signed executable, bundle metadata, icon, license and resource signature with an Applications link. It checks the signature, verifies the image and creates a portable SHA-256 sidecar. It refuses to overwrite an existing image or checksum.
+The app script generates the icon, builds both Apple silicon and Intel slices and strips a private copy. It bundles the pinned Sparkle runtime and its license, leaving out development tools and optional XPC services. It signs the helpers, framework and app in that order. The default signature is ad hoc. The disk image script checks the framework links and signatures, stages the complete app with an Applications link, verifies the image and creates a portable SHA-256 sidecar. It refuses to overwrite an existing image or checksum.
 
 If macOS reports disk image error 156 during creation, the script retries once in a fresh staging directory. A second failure, another error or a failed verification stops packaging. Keep the error output when reporting a failure and remove private paths before sharing it.
 
@@ -29,13 +29,30 @@ Confirm which repository should become public and which copies should stay priva
 Keep signing identities, notarization credentials and build artifacts outside Git. Before public distribution, follow [Apple’s notarization instructions](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/) and [workflow guidance](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow).
 
 1. Confirm the release commit, version, bundle identifier, license and approved signing identity. Review the tracked files and commit metadata for private material.
-2. Build the universal bundle in a fresh directory. Replace the ad hoc signature with a Developer ID Application signature using the hardened runtime and a secure timestamp. Verify both architectures and the signed bundle before packaging.
+2. Build the universal bundle in a fresh directory. Pass `--identity "$DEVELOPER_ID"` to `build-app.sh` with the approved Developer ID Application certificate name or fingerprint. This signs each component with the hardened runtime and a secure timestamp. Verify both architectures, team identifiers and the signed bundle before packaging.
 3. Build the disk image from that bundle, sign the image and submit the distribution image for notarization. Review the result, staple the accepted ticket to the image and validate it. Resolve any [notarization issues](https://developer.apple.com/documentation/security/resolving-common-notarization-issues) before distribution.
 4. Regenerate the SHA-256 sidecar after signing and stapling. Use the final exact bytes for testing and distribution. Test a downloaded copy on a clean Mac with Gatekeeper enabled, including an offline launch. Check both supported processor architectures and the oldest supported macOS version.
-5. Test first launch with router checks enabled and disabled, local network permission denied if prompted, and a route where router checks are unavailable. Verify that only the local gateway is checked. Confirm signal and noise still work with router checks off.
-6. Preserve the existing bundle identifier across upgrades. Test a saved activity opt-out and a missing preference with previously recorded activity. Neither should start recording new names. Check sleep and wake, the menu bar, a real display or marker split, CSV review and quitting. Publish only the reviewed version, checksum and release notes.
+5. Test first launch with router checks enabled and disabled, local network permission denied if prompted, and a route where router checks are unavailable. Verify that the delay probe targets only the local gateway. Confirm signal and noise still work with router checks off.
+6. Preserve the existing bundle identifier across upgrades. Test a saved activity opt-out and a missing preference with previously recorded activity. Neither should start recording new names. Check sleep and wake, the menu bar, a real display or marker split, CSV review and quitting.
 
-The scripts perform no Developer ID signing, credential setup, notarization, upload or publication.
+## Signed updates from 1.5.0 onward
+
+Use an increasing numeric `CFBundleVersion` and a three-part `CFBundleShortVersionString` for every stable release. The Apple signing identity and Sparkle Ed25519 key are separate. Protect both. Keep the Sparkle private key in the signing Mac’s Keychain under the app’s bundle identifier. Keep a secure backup outside Git. Only the matching public key belongs in `SUPublicEDKey`. WiFiTrace requires a signed feed and signed image. Loss of the update key can require users to reinstall manually.
+
+After stapling, use the same source tree that built the app and a fresh release folder containing the final disk image. The following commands create the checksum and a signed, single-version [Sparkle appcast](https://sparkle-project.org/documentation/publishing/).
+
+```sh
+set -e
+version=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
+name="WiFiTrace-$version.dmg"
+final="$PWD/dist/$version/Notarized"
+(cd "$final" && shasum -a 256 "$name" > "$name.sha256" && shasum -a 256 -c "$name.sha256")
+./scripts/sign-update.sh "$final/$name"
+```
+
+Check the feed’s bundle identifier, build, minimum system, versioned GitHub URL, size and signatures. Keep the final bytes unchanged. The scripts do not upload files or create a release.
+
+After release approval, attach the reviewed DMG, its checksum and `appcast.xml` to the same stable `vX.Y.Z` release in `grezkium-toolshed/WiFiTrace`. Check the release notes and download links before making it the latest release. Download the assets anonymously and compare them with the reviewed bytes. Older versions through 1.4.1 need one manual upgrade. Test subsequent updates from the previous release, including Skip, manual check, confirmation, relaunch and preservation of history and consent.
 
 ## Check the menu bar and inspector
 
